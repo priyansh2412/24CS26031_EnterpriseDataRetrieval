@@ -236,11 +236,26 @@ def remove_team_member(team_id: int, user_id: str, db: Session = Depends(get_db)
     try:
         uid = uuid.UUID(user_id)
         member = db.query(TeamMember).filter(TeamMember.team_id == team_id, TeamMember.user_id == uid).first()
+        target_user = db.query(User).filter(User.id == uid).first()
     except Exception:
         member = db.query(TeamMember).filter(TeamMember.team_id == team_id, TeamMember.user_id == user_id).first()
+        target_user = db.query(User).filter(User.id == user_id).first()
 
     if not member:
         raise HTTPException(status_code=404, detail="Team member not found")
+
+    if not _is_system_admin(current_user):
+        is_self_removal = str(member.user_id) == str(current_user.id)
+        if not is_self_removal:
+            if team.created_by_id and str(member.user_id) == str(team.created_by_id):
+                raise HTTPException(status_code=403, detail="Cannot remove the team creator from the team.")
+            my_rank = getattr(current_user, "rank_level", 5) or 5
+            target_rank = getattr(target_user, "rank_level", 5) if target_user else 5
+            if target_rank < my_rank:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Hierarchy restriction: As Rank {my_rank}, you cannot remove a higher-ranked colleague (Rank {target_rank})."
+                )
 
     db.delete(member)
     db.add(AuditLog(
@@ -409,6 +424,11 @@ def send_team_chat_message(
         for pt in raw_points[:3]:
             if (pt.score or 0) >= 0.35:
                 top_payload = pt.payload or {}
+                if top_payload.get("is_temporary") or top_payload.get("source") in ("temp_user", "temp_team"):
+                    if top_payload.get("source") == "temp_user" and str(top_payload.get("uploaded_by_email") or "").strip().lower() != current_user.email.strip().lower():
+                        continue
+                    if top_payload.get("source") == "temp_team" and str(top_payload.get("team_id") or "") != str(team_id):
+                        continue
                 if not check_document_payload_access(top_payload, current_user, db):
                     is_access_denied = True
                     break
@@ -502,7 +522,8 @@ async def upload_team_temp_document(
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file selected")
 
-    ext = Path(file.filename).suffix.lower()
+    safe_filename = Path(file.filename).name
+    ext = Path(safe_filename).suffix.lower()
     if ext not in [".pdf", ".docx", ".txt", ".md", ".csv", ".json", ".pptx", ".log"]:
         raise HTTPException(
             status_code=400,
@@ -511,7 +532,7 @@ async def upload_team_temp_document(
 
     temp_dir = settings.data_path / "temp_uploads"
     temp_dir.mkdir(parents=True, exist_ok=True)
-    temp_file_path = temp_dir / f"team_{team_id}_{uuid.uuid4().hex}_{file.filename}"
+    temp_file_path = temp_dir / f"team_{team_id}_{uuid.uuid4().hex}_{safe_filename}"
 
     with open(temp_file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
@@ -519,7 +540,7 @@ async def upload_team_temp_document(
     try:
         result = ingest_temporary_document(
             file_path=temp_file_path,
-            filename=file.filename,
+            filename=safe_filename,
             user=current_user,
             db=db,
             team_id=team_id
@@ -548,11 +569,13 @@ def list_team_temp_documents(
         if not _user_in_team(db, team_id, current_user.id) and team.created_by_id != current_user.id:
             raise HTTPException(status_code=403, detail="Access denied: you are not a member of this team")
 
+    eff_tenant = str(team.tenant_id or current_user.tenant_id or settings.default_tenant_id)
     docs = (
         db.query(Document)
         .filter(
             Document.source == "temp_team",
-            Document.project_id == str(team_id)
+            Document.project_id == str(team_id),
+            Document.tenant_id == eff_tenant
         )
         .order_by(Document.created_at.desc())
         .all()

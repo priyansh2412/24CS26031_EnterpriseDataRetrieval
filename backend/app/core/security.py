@@ -35,6 +35,7 @@ def create_token(user: User) -> str:
     payload = {
         "sub": str(user.id),
         "role": role_str,
+        "tv": int(getattr(user, "token_version", 1) or 1),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_minutes),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
@@ -59,6 +60,11 @@ def current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_
 
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Inactive or non-existent user")
+
+    token_tv = payload.get("tv")
+    user_tv = int(getattr(user, "token_version", 1) or 1)
+    if token_tv is not None and int(token_tv) != user_tv:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session invalidated; please sign in again")
     return user
 
 

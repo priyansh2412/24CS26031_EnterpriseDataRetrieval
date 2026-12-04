@@ -42,8 +42,37 @@ class ChannelAdapter(ABC):
 # ---------------------------------------------------------------------------
 _rate_limit_lock = threading.Lock()
 _user_message_times: dict[str, list[float]] = {}
+_link_attempt_times: dict[str, list[float]] = {}
+_global_link_attempt_times: list[float] = []
 RATE_LIMIT_MAX_MESSAGES = 10
 RATE_LIMIT_WINDOW_SECONDS = 60.0
+LINK_MAX_ATTEMPTS_PER_JID = 5
+LINK_ATTEMPT_WINDOW_SECONDS = 600.0
+GLOBAL_LINK_MAX_ATTEMPTS = 30
+GLOBAL_LINK_WINDOW_SECONDS = 60.0
+
+
+def is_link_rate_limited(jid: str) -> bool:
+    """Rate-limit LINK OTP verification attempts per WhatsApp JID and globally to prevent 6-digit brute force."""
+    now = time.time()
+    jid_cutoff = now - LINK_ATTEMPT_WINDOW_SECONDS
+    global_cutoff = now - GLOBAL_LINK_WINDOW_SECONDS
+
+    with _rate_limit_lock:
+        global _global_link_attempt_times
+        _global_link_attempt_times = [t for t in _global_link_attempt_times if t > global_cutoff]
+        if len(_global_link_attempt_times) >= GLOBAL_LINK_MAX_ATTEMPTS:
+            return True
+
+        attempts = [t for t in _link_attempt_times.get(jid, []) if t > jid_cutoff]
+        if len(attempts) >= LINK_MAX_ATTEMPTS_PER_JID:
+            _link_attempt_times[jid] = attempts
+            return True
+
+        attempts.append(now)
+        _link_attempt_times[jid] = attempts
+        _global_link_attempt_times.append(now)
+        return False
 
 
 def is_rate_limited(user_id: str) -> bool:
@@ -71,6 +100,8 @@ def _clear_rate_limits() -> None:
     """Helper for testing to reset rate limit state."""
     with _rate_limit_lock:
         _user_message_times.clear()
+        _link_attempt_times.clear()
+        _global_link_attempt_times.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -308,6 +339,9 @@ def handle_inbound(
     # 1. Check for LINK <code> command
     link_match = re.match(r"^LINK\s+(\d{6})$", text, re.IGNORECASE)
     if link_match:
+        if is_link_rate_limited(jid):
+            return "Too many linking attempts. Please wait 10 minutes before trying again."
+
         code_str = link_match.group(1)
         code_hash = hashlib.sha256(code_str.encode("utf-8")).hexdigest()
         now = datetime.utcnow()
@@ -320,10 +354,16 @@ def handle_inbound(
         ).first()
 
         if not link_code:
+            # Increment attempts counter on active pending codes to prevent prolonged brute-force
+            db.query(WhatsAppLinkCode).filter(
+                WhatsAppLinkCode.used_at.is_(None),
+                WhatsAppLinkCode.expires_at > now
+            ).update({WhatsAppLinkCode.attempts: WhatsAppLinkCode.attempts + 1}, synchronize_session=False)
+            db.commit()
             return "That code is invalid or expired. Generate a new one from the website."
 
         user = db.query(User).filter(User.id == link_code.user_id).first()
-        if not user:
+        if not user or not user.is_active:
             return "That code is invalid or expired. Generate a new one from the website."
 
         # Mark code as used
@@ -435,7 +475,26 @@ def handle_inbound(
         context_text, citations = format_context_prompt(raw_chunks)
 
         if not citations:
-            reply_text = "I couldn't find that in the documents you have access to."
+            # Check if the query matched a restricted document in this tenant
+            from app.services.embedding_service import embed_text
+            from app.services.qdrant_service import search
+            from app.routers.chat import check_document_payload_access
+
+            is_restricted = False
+            try:
+                raw_pts = search(vector=embed_text(question), limit=3, tenant_id=eff_tenant, principal_keys=None)
+                for pt in raw_pts:
+                    if (pt.score or 0) >= 0.35:
+                        p = pt.payload or {}
+                        if p.get("is_temporary") or p.get("source") in ("temp_user", "temp_team"):
+                            continue
+                        if not check_document_payload_access(p, user, db):
+                            is_restricted = True
+                            break
+            except Exception:
+                pass
+
+            reply_text = "you can not access this information." if is_restricted else "I couldn't find that in the documents you have access to."
             citations_data = []
             retrieved_doc_ids = []
             answer = reply_text

@@ -95,7 +95,6 @@ def ingest_document_file(
             extract_drive_principal_keys(meta, eff_tenant, eff_project)
             if drive_id
             else [
-                f"t:{eff_tenant}",
                 f"p:{eff_project}",
                 "r:employee",
                 "r:admin",
@@ -198,12 +197,11 @@ def ingest_document_file(
             "vectors": 0,
         }
 
-    # Resolve principal keys for document ACL
+    # Resolve principal keys for document ACL (omit tenant key so RBAC is strictly enforced)
     principal_keys = custom_principal_keys or (
         extract_drive_principal_keys(meta, eff_tenant, eff_project)
         if drive_id
         else [
-            f"t:{eff_tenant}",
             f"p:{eff_project}",
             "r:employee",
             "r:admin",
@@ -596,4 +594,4 @@ def delete_temporary_document(
         except Exception:
             pass
 
-    return True
+    return True

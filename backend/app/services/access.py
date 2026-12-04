@@ -19,14 +19,15 @@ def has_permission(user: User, permission: str) -> bool:
 
 
 def document_is_available_to(user: User, document: Document) -> bool:
-    role_k = user.role.value if hasattr(user.role, "value") else str(user.role or "employee").lower()
-    if role_k == "admin" or user.rank_level == 1:
+    role_val = user.role.value if hasattr(user.role, "value") else str(user.role or "employee").lower()
+    role_k = (getattr(user, "role_key", None) or role_val).lower()
+    if role_val == "admin" or user.rank_level == 1:
         return True
     try:
-        allowed_roles = set(json.loads(document.access_roles or "[]"))
+        allowed_roles = {str(r).strip().lower() for r in json.loads(document.access_roles or "[]")}
     except json.JSONDecodeError:
         allowed_roles = set()
-    return role_k in allowed_roles or "employee" in allowed_roles
+    return role_k in allowed_roles or (role_val != "employee" and role_val in allowed_roles)
 
 
 def log_access(

@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,7 +17,7 @@ from app.core.database import (
     fetch_one,
     init_db,
 )
-from app.core.security import hash_password
+from app.core.security import current_user, hash_password
 from app.models import CompanyRole, Role, User, UserPhoneLink, WhatsAppLinkCode
 from app.routers import (
     analytics,
@@ -104,12 +104,6 @@ async def lifespan(app: FastAPI):
                     rank_level=rank,
                     is_active=True
                 ))
-            else:
-                existing.password_hash = hash_password(pwd)
-                existing.is_active = True
-                existing.role = role_val
-                existing.role_key = role_k
-                existing.rank_level = rank
         db.commit()
 
         db.close()
@@ -138,11 +132,12 @@ app = FastAPI(
 )
 
 # CORS Middleware
-origins = [x.strip() for x in settings.cors_origins.split(",") if x.strip()] or ["*"]
+origins = [x.strip() for x in settings.cors_origins.split(",") if x.strip()] or ["http://localhost:5173"]
+wildcard_cors = "*" in origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins if "*" not in origins else ["*"],
-    allow_credentials=True,
+    allow_origins=["*"] if wildcard_cors else origins,
+    allow_credentials=not wildcard_cors,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -171,8 +166,8 @@ app.include_router(jira.router)
 
 @app.get("/api/status")
 @app.get("/status")
-def get_system_status():
-    """Check health and live stats for PostgreSQL and Qdrant."""
+def get_system_status(_: User = Depends(current_user)):
+    """Check health and live stats for PostgreSQL and Qdrant (authenticated)."""
     db_ok = False
     doc_count = 0
     chunk_count = 0

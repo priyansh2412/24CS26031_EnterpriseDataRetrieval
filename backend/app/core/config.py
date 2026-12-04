@@ -1,4 +1,6 @@
 from pathlib import Path
+import secrets
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -11,8 +13,8 @@ ENV_PATHS = (
 
 
 class Settings(BaseSettings):
-    # Database
-    database_url: str = "postgresql+psycopg://postgres:Hetvi%403207@localhost:5433/enterprise_rag"
+    # Database (configured via .env DATABASE_URL)
+    database_url: str = "sqlite:///./rag.db"
 
     # Qdrant
     qdrant_url: str = "http://localhost:6333"
@@ -29,8 +31,8 @@ class Settings(BaseSettings):
     top_k: int = 8
     final_context_k: int = 5
 
-    # Auth & Security
-    jwt_secret: str = "replace-this-with-a-long-random-secret"
+    # Auth & Security (configured via .env JWT_SECRET; generates random ephemeral fallback if unset)
+    jwt_secret: str = Field(default_factory=lambda: secrets.token_hex(32))
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 480
     cors_origins: str = "http://localhost:5173,http://localhost:3000,http://localhost:8000"

@@ -174,19 +174,12 @@ const FALLBACK_API = "http://127.0.0.1:8001";
 let activeApi = PRIMARY_API;
 
 export const token = (): string | null => {
-  const sessionTok = sessionStorage.getItem("rag_token");
-  if (sessionTok) return sessionTok;
-  const localTok = localStorage.getItem("rag_token");
-  if (localTok) {
-    sessionStorage.setItem("rag_token", localTok);
-    return localTok;
-  }
-  return null;
+  return sessionStorage.getItem("rag_token");
 };
 
 export const setAuthToken = (newToken: string) => {
   sessionStorage.setItem("rag_token", newToken);
-  localStorage.setItem("rag_token", newToken);
+  localStorage.removeItem("rag_token");
 };
 
 export const clearAuthToken = () => {

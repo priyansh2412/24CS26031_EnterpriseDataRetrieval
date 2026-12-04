@@ -26,10 +26,12 @@ def retrieve_authorized_chunks(
     limit = top_k or settings.top_k
     eff_tenant = str(tenant_id or (user.tenant_id if user and getattr(user, "tenant_id", None) else settings.default_tenant_id))
 
-    # 1. Resolve user principal keys
+    # 1. Resolve user principal keys (always resolve so Qdrant denied_principals filter applies even to Rank 1 Admins)
     principal_keys = None
     if user:
-        if user.role != Role.ADMIN and user.rank_level > 1:
+        role_val = user.role.value if hasattr(user.role, "value") else str(user.role or "employee").lower()
+        is_sys = user.email == "system@gmailexample.com" or (role_val == "admin" and getattr(user, "rank_level", 5) == 0)
+        if not is_sys:
             principal_keys = resolve_user_principals(db, user, eff_tenant, project_id)
 
     # 2. Embed query vector

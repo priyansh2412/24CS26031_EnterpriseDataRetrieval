@@ -189,10 +189,10 @@ def update_drive_link_password(
     if not _is_system_admin(user) and link.tenant_id != eff_tenant:
         raise HTTPException(status_code=403, detail="Access denied: drive link belongs to another enterprise.")
 
-    # If already password-protected and current user is not root admin, verify old password if provided
-    if link.password_hash and payload.current_password:
-        if not verify_password(payload.current_password, link.password_hash):
-            raise HTTPException(status_code=400, detail="Current security password is incorrect.")
+    # If already password-protected, require and verify current password (unless System Super-Admin)
+    if link.password_hash and not _is_system_admin(user):
+        if not payload.current_password or not verify_password(payload.current_password, link.password_hash):
+            raise HTTPException(status_code=400, detail="Current security password is required and must match.")
 
     link.password_hash = hash_password(payload.new_password)
     link.updated_at = datetime.utcnow()

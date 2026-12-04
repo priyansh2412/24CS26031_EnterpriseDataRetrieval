@@ -289,7 +289,6 @@ def extract_drive_principal_keys(
     eff_project = project_id or settings.default_project_id
 
     keys = {
-        f"t:{eff_tenant}",
         f"p:{eff_project}",
         "r:employee",
         "r:admin",
@@ -317,8 +316,6 @@ def extract_drive_principal_keys(
             group_name = email.split("@")[0]
             keys.add(f"g:group-{group_name}")
             keys.add(f"g:{group_name}")
-        elif perm_type in ["anyone", "domain"]:
-            keys.add("*")
 
     # Add default enterprise department groups
     keys.add("g:group-hr")

@@ -90,9 +90,9 @@ export default function HomePage({
     }
   };
 
-  const fillDemo = (demoEmail: string, demoPass: string) => {
+  const fillDemo = (demoEmail: string) => {
     setEmail(demoEmail);
-    setPassword(demoPass);
+    setPassword("");
     setActiveTab("signin");
   };
 
@@ -391,24 +391,24 @@ export default function HomePage({
                 <button
                   type="button"
                   className="hp-tactile-cta-button"
-                  onClick={() => fillDemo("admin@example.com", "AdminPass123!")}
+                  onClick={() => fillDemo("admin@example.com")}
                 >
-                  <span>Admin Demo (Rank 1)</span>
+                  <span>Sign In as Admin</span>
                   <ArrowRight size={16} />
                 </button>
                 <button
                   type="button"
                   className="hp-glass-pill-btn"
-                  onClick={() => fillDemo("manager@example.com", "ManagerPass123!")}
+                  onClick={() => fillDemo("manager@example.com")}
                 >
-                  <span>Manager Demo (Rank 3)</span>
+                  <span>Manager Sign In</span>
                 </button>
                 <button
                   type="button"
                   className="hp-glass-pill-btn"
-                  onClick={() => fillDemo("employee@example.com", "EmployeePass123!")}
+                  onClick={() => fillDemo("employee@example.com")}
                 >
-                  <span>Staff Demo (Rank 4)</span>
+                  <span>Staff Sign In</span>
                 </button>
               </div>
             </div>
@@ -652,10 +652,10 @@ export default function HomePage({
                 </p>
               </div>
 
-              {/* Demo Shortcuts */}
+              {/* Workspace Quick Select */}
               <div className="hp-auth-demo-box">
                 <span style={{ fontSize: "12px", fontWeight: "700", color: "var(--text-muted)", display: "block", marginBottom: "8px" }}>
-                  INSTANT DEMO PRE-SETS:
+                  QUICK WORKSPACE ACCESS:
                 </span>
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                   <button
@@ -664,7 +664,7 @@ export default function HomePage({
                     style={{ justifyContent: "space-between" }}
                     onClick={() => {
                       setEmail("admin@example.com");
-                      setPassword("AdminPass123!");
+                      setPassword("");
                     }}
                   >
                     <span><strong>Admin</strong> (Executive Rank 1)</span>
@@ -676,7 +676,7 @@ export default function HomePage({
                     style={{ justifyContent: "space-between" }}
                     onClick={() => {
                       setEmail("manager@example.com");
-                      setPassword("ManagerPass123!");
+                      setPassword("");
                     }}
                   >
                     <span><strong>Manager</strong> (Department Rank 3)</span>
@@ -688,7 +688,7 @@ export default function HomePage({
                     style={{ justifyContent: "space-between" }}
                     onClick={() => {
                       setEmail("employee@example.com");
-                      setPassword("EmployeePass123!");
+                      setPassword("");
                     }}
                   >
                     <span><strong>Staff</strong> (Collaborator Rank 4)</span>

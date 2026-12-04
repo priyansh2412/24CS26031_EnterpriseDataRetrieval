@@ -41,6 +41,8 @@ out/
 *.db
 *.sqlite
 *.sqlite3
+*.sql
+*.zip
 backend/rag.db
 chroma_db/
 .chroma/

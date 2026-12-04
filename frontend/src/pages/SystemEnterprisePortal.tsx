@@ -9,9 +9,13 @@ import {
   Sun,
   Moon,
   AlertCircle,
-  Zap,
   ArrowRight,
+  ArrowLeft,
+  Lock,
+  Mail,
+  Server,
   Layers,
+  CheckCircle2,
 } from "lucide-react";
 import EnterprisesPage from "./EnterprisesPage";
 import { UserProfile, login, request, token, clearAuthToken } from "../api";
@@ -20,6 +24,15 @@ interface SystemEnterprisePortalProps {
   theme: "light" | "dark";
   onToggleTheme: () => void;
 }
+
+const isSuperAdminUser = (me: UserProfile | null): boolean => {
+  if (!me) return false;
+  return (
+    me.email === "system@gmailexample.com" ||
+    me.rank_level === 0 ||
+    me.role_key === "system_admin"
+  );
+};
 
 export default function SystemEnterprisePortal({
   theme,
@@ -46,7 +59,7 @@ export default function SystemEnterprisePortal({
 
     try {
       const me = await request<UserProfile>("/api/auth/me");
-      if (me.email === "system@gmailexample.com" || me.role === "admin") {
+      if (isSuperAdminUser(me)) {
         setSystemUser(me);
       } else {
         setSystemUser(null);
@@ -70,6 +83,11 @@ export default function SystemEnterprisePortal({
     try {
       await login(email.trim(), password);
       const me = await request<UserProfile>("/api/auth/me");
+      if (!isSuperAdminUser(me)) {
+        clearAuthToken();
+        setLoginError("Access denied: This gateway is restricted strictly to System Super-Administrators (Rank 0).");
+        return;
+      }
       setSystemUser(me);
     } catch (err) {
       setLoginError((err as Error).message || "Invalid System Super-Admin credentials.");
@@ -87,104 +105,188 @@ export default function SystemEnterprisePortal({
 
   if (checkingAuth) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-slate-950 text-slate-300">
-        <div className="flex flex-col items-center gap-3">
-          <Building2 size={32} className="animate-pulse text-indigo-400" />
-          <span>Verifying System Gateway Authorization...</span>
+      <main className={`sa-gateway-shell ${theme}-theme`}>
+        <div className="ambient-bg-glow ambient-blob-1" />
+        <div className="ambient-bg-glow ambient-blob-2" />
+        <div className="sa-loading-state">
+          <div className="sa-gateway-badge">
+            <Building2 size={28} />
+          </div>
+          <span>Verifying System Gateway Authorization…</span>
         </div>
-      </div>
+      </main>
     );
   }
 
-  // 1. If not logged in as system super-admin, show direct dedicated login dialog box
+  // 1. If not logged in as system super-admin, show executive Super-Admin Gateway login
   if (!systemUser) {
     return (
-      <main className={`login-container ${theme}-theme`}>
-        <div className="ambient-mesh-glow" />
+      <main className={`sa-gateway-shell ${theme}-theme`}>
+        <div className="ambient-bg-glow ambient-blob-1" />
+        <div className="ambient-bg-glow ambient-blob-2" />
 
-        <div className="login-card-wrapper" style={{ maxWidth: "520px" }}>
-          <div className="ent-gateway-card">
-            <div className="form-header text-center" style={{ marginBottom: "1.75rem" }}>
-              <div className="ent-gateway-icon-badge">
-                <Building2 size={28} className="text-white" />
+        {/* Top Utility Bar */}
+        <header className="sa-gateway-topbar">
+          <a href="/" className="sa-back-link">
+            <ArrowLeft size={15} />
+            <span>Workspace Login</span>
+          </a>
+
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={onToggleTheme}
+            title={`Switch to ${theme === "light" ? "Dark" : "Light"} Theme`}
+          >
+            {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
+            <span>{theme === "light" ? "Dark Theme" : "Light Theme"}</span>
+          </button>
+        </header>
+
+        {/* Split Executive Gateway Container */}
+        <div className="sa-gateway-split">
+          {/* Left Panel: Architecture & Control Overview */}
+          <section className="sa-brand-panel">
+            <div className="sa-brand-header">
+              <div className="sa-gateway-badge">
+                <Building2 size={26} />
               </div>
-              <h2 className="ent-gateway-title">
-                Enterprise Gateway
-              </h2>
-              <p className="ent-gateway-subtitle">
-                System Super-Admin portal for managing connected client enterprises.
+              <div>
+                <strong className="sa-brand-title">Atlas Control Plane</strong>
+                <span className="sa-brand-sub">Multi-Tenant Enterprise Gateway</span>
+              </div>
+            </div>
+
+            <div className="sa-hero-block">
+              <div className="sa-clearance-pill">
+                <ShieldCheck size={13} />
+                <span>RANK 0 ROOT GOVERNANCE</span>
+              </div>
+              <h1 className="sa-hero-heading">
+                Centralized control for every <span>enterprise tenant</span>
+              </h1>
+              <p className="sa-hero-desc">
+                Provision isolated organizations, initialize dedicated Qdrant vector spaces, and govern executive access boundaries from a single hardened console.
               </p>
             </div>
 
+            <div className="sa-pillars-list">
+              <div className="sa-pillar-item">
+                <div className="sa-pillar-icon">
+                  <Server size={16} />
+                </div>
+                <div>
+                  <strong>Dedicated Vector Isolation</strong>
+                  <span>Per-enterprise Qdrant collections with strict ACL payload enforcement</span>
+                </div>
+              </div>
+              <div className="sa-pillar-item">
+                <div className="sa-pillar-icon">
+                  <Layers size={16} />
+                </div>
+                <div>
+                  <strong>Instant Tenant Lifecycle</strong>
+                  <span>Activate, suspend, or audit connected organizations in real time</span>
+                </div>
+              </div>
+              <div className="sa-pillar-item">
+                <div className="sa-pillar-icon">
+                  <CheckCircle2 size={16} />
+                </div>
+                <div>
+                  <strong>Zero-Trust Verification</strong>
+                  <span>Token-versioned JWT sessions with mandatory Rank 0 verification</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Right Panel: Super-Admin Auth Card */}
+          <section className="sa-form-panel">
+            <div className="sa-form-header">
+              <div className="sa-form-eyebrow">
+                <KeyRound size={13} />
+                <span>SYSTEM SUPER-ADMIN</span>
+              </div>
+              <h2>Authorize Gateway Access</h2>
+              <p>Sign in with your root administrator credentials to manage enterprises.</p>
+            </div>
+
             {loginError && (
-              <div className="alert-banner error" style={{ marginBottom: "1.25rem" }}>
-                <AlertCircle size={16} />
+              <div className="alert-banner error animated-fade-in" style={{ marginBottom: "18px" }}>
+                <AlertCircle size={17} />
                 <span>{loginError}</span>
               </div>
             )}
 
-            <form onSubmit={handleSystemLogin} className="ent-gateway-form">
-              <div className="ent-form-group">
-                <label className="ent-form-label">System Admin Email</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="system@gmailexample.com"
-                  className="ent-form-input ent-input-mono"
-                />
+            <form onSubmit={handleSystemLogin} className="sa-login-form">
+              <div className="sa-field">
+                <label htmlFor="sa-email">Administrator Email</label>
+                <div className="sa-input-wrap">
+                  <Mail size={16} className="sa-input-icon" />
+                  <input
+                    id="sa-email"
+                    type="email"
+                    required
+                    autoComplete="username"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="admin@organization.com"
+                    className="sa-input"
+                  />
+                </div>
               </div>
 
-              <div className="ent-form-group">
-                <label className="ent-form-label">Master Password</label>
-                <div className="ent-input-relative">
+              <div className="sa-field">
+                <label htmlFor="sa-password">Master Password</label>
+                <div className="sa-input-wrap">
+                  <Lock size={16} className="sa-input-icon" />
                   <input
+                    id="sa-password"
                     type={showPassword ? "text" : "password"}
                     required
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="System123@"
-                    className="ent-form-input ent-input-mono"
+                    placeholder="Enter master password"
+                    className="sa-input sa-input-password"
                   />
                   <button
                     type="button"
-                    className="ent-input-eye-btn"
+                    className="sa-eye-btn"
                     onClick={() => setShowPassword(!showPassword)}
                     title={showPassword ? "Hide password" : "Show password"}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
 
-              <div className="ent-creds-card">
-                <div className="ent-creds-header">
-                  <ShieldCheck size={14} className="text-indigo-500" />
-                  <strong>Fixed Master Credentials:</strong>
-                </div>
-                <div className="ent-creds-rows">
-                  <div className="ent-cred-row">
-                    <span className="cred-tag">Email:</span>
-                    <code className="cred-val">system@gmailexample.com</code>
-                  </div>
-                  <div className="ent-cred-row">
-                    <span className="cred-tag">Password:</span>
-                    <code className="cred-val">System123@</code>
-                  </div>
-                </div>
-              </div>
-
               <button
                 type="submit"
-                className="btn-primary ent-gateway-submit-btn"
+                className="sa-submit-btn"
                 disabled={loginLoading}
               >
-                {loginLoading ? "Authenticating..." : "Authorize & Enter Enterprise Portal"}
-                <ArrowRight size={18} />
+                {loginLoading ? (
+                  <>
+                    <div className="spinner-dot" />
+                    <span>Verifying Clearance…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Enter Enterprise Portal</span>
+                    <ArrowRight size={17} />
+                  </>
+                )}
               </button>
+
+              <div className="sa-security-footer">
+                <Lock size={12} />
+                <span>Restricted to Rank 0 System Administrators • All attempts are audited</span>
+              </div>
             </form>
-          </div>
+          </section>
         </div>
       </main>
     );

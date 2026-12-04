@@ -105,13 +105,14 @@ def change_password(
     if len(payload.new_password.strip()) < 6:
         raise HTTPException(status_code=400, detail="New password must be at least 6 characters long.")
 
-    # Update User password hash
+    # Update User password hash and invalidate prior tokens
     user.password_hash = hash_password(payload.new_password.strip())
+    user.token_version = (getattr(user, "token_version", 1) or 1) + 1
 
-    # Sync with EnterpriseAdmin table if user is an enterprise admin
+    # Clear temporary plaintext password if user is an enterprise admin
     ea = db.query(EnterpriseAdmin).filter(EnterpriseAdmin.admin_email == user.email).first()
     if ea:
-        ea.temp_password = payload.new_password.strip()
+        ea.temp_password = "[UPDATED]"
 
     db.add(AuditLog(
         user_id=user.id,
@@ -129,15 +130,13 @@ def change_password(
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     clean_email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == clean_email).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="No account found with this email address in our records.")
-
-    db.add(AuditLog(
-        user_id=user.id,
-        tenant_id=_to_uuid(user.tenant_id),
-        action="password_reset_request",
-        resource_type="auth",
-        detail=f"Reset request for {user.email}"
-    ))
-    db.commit()
-    return {"message": "Password reset instructions have been recorded. Please contact your system administrator or check your email."}
+    if user:
+        db.add(AuditLog(
+            user_id=user.id,
+            tenant_id=_to_uuid(user.tenant_id),
+            action="password_reset_request",
+            resource_type="auth",
+            detail=f"Reset request for {user.email}"
+        ))
+        db.commit()
+    return {"message": "If an account exists for that email, password reset instructions have been recorded."}

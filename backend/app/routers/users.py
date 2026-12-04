@@ -41,31 +41,48 @@ def list_users(db: Session = Depends(get_db), current_user: User = Depends(get_c
 
 @router.post("", response_model=UserOut)
 def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    # Hierarchy Check: Cannot assign a rank level higher than or equal to own rank (unless rank 1 / admin)
     curr_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "employee")
+    is_sys = _is_system_admin(current_user)
+    is_admin = curr_role == "admin" or current_user.rank_level == 1
+
+    # Only admins or management-level roles (Rank <= 2) can create users
+    if not is_sys and not is_admin and current_user.rank_level > 2:
+        raise HTTPException(status_code=403, detail="You do not have permission to create users.")
+
     assigned_rank = payload.rank_level or 5
-    if payload.role_key:
-        matched_role = db.query(CompanyRole).filter(CompanyRole.key == payload.role_key).first()
+    clean_role_key = (payload.role_key or (payload.role.value if hasattr(payload.role, "value") else str(payload.role))).strip().lower()
+    if clean_role_key:
+        matched_role = db.query(CompanyRole).filter(CompanyRole.key == clean_role_key).first()
         if matched_role:
             assigned_rank = matched_role.rank_level
 
-    if curr_role != "admin" and current_user.rank_level != 1 and not _is_system_admin(current_user):
-        if assigned_rank <= current_user.rank_level:
+    if not is_sys and (assigned_rank <= 0 or clean_role_key == "system_admin"):
+        raise HTTPException(status_code=403, detail="Only System Super-Admin can assign rank level 0 or system_admin.")
+
+    req_role_val = payload.role.value if hasattr(payload.role, "value") else str(payload.role)
+    if not is_sys and not is_admin:
+        if assigned_rank <= current_user.rank_level or assigned_rank <= 1 or req_role_val == "admin" or clean_role_key == "admin":
             raise HTTPException(
                 status_code=403,
-                detail=f"Cannot create user with rank level {assigned_rank} (must be subordinate to your rank level {current_user.rank_level})"
+                detail=f"Cannot create user with rank level {assigned_rank} or admin privileges (must be subordinate to your rank level {current_user.rank_level})"
             )
 
-    existing = db.query(User).filter(User.email == payload.email).first()
+    clean_email = payload.email.strip().lower()
+    existing = db.query(User).filter(User.email == clean_email).first()
     if existing:
         raise HTTPException(status_code=400, detail="User with this email already exists in database")
 
+    # Derive effective base Role safely when caller creates an admin-role user only if authorized
+    eff_role = "admin" if (clean_role_key == "admin" and (is_sys or is_admin)) else req_role_val
+    if not is_sys and not is_admin and eff_role == "admin":
+        eff_role = "employee"
+
     new_user = User(
-        email=payload.email,
+        email=clean_email,
         display_name=payload.display_name,
         password_hash=hash_password(payload.password),
-        role=payload.role.value if hasattr(payload.role, "value") else str(payload.role),
-        role_key=payload.role_key or (payload.role.value if hasattr(payload.role, "value") else str(payload.role)),
+        role=eff_role,
+        role_key=clean_role_key,
         rank_level=assigned_rank,
         tenant_id=current_user.tenant_id,
         created_by_id=current_user.id,
@@ -99,40 +116,83 @@ def update_user(user_id: str, payload: UserUpdate, db: Session = Depends(get_db)
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
+    is_sys = _is_system_admin(current_user)
+    curr_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "employee")
+    is_admin = curr_role == "admin" or current_user.rank_level == 1
+
     # Enforce tenant boundary
-    if not _is_system_admin(current_user) and target.tenant_id != current_user.tenant_id:
+    if not is_sys and target.tenant_id != current_user.tenant_id:
         raise HTTPException(status_code=403, detail="Access denied: user belongs to different enterprise.")
 
-    curr_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "employee")
+    is_self = str(target.id) == str(current_user.id)
+    if is_self:
+        # Block self-privilege escalation or self-status tampering
+        if (
+            payload.role is not None
+            or payload.role_key is not None
+            or payload.rank_level is not None
+            or payload.is_active is not None
+        ):
+            raise HTTPException(status_code=403, detail="Users cannot modify their own role, rank, or activation status.")
+    else:
+        if not is_sys and not is_admin and current_user.rank_level > 2:
+            raise HTTPException(status_code=403, detail="You do not have permission to update other users.")
+        if not is_sys and not is_admin:
+            if target.rank_level <= current_user.rank_level:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Cannot modify user with rank level {target.rank_level} (equal or higher than your rank level {current_user.rank_level})"
+                )
 
-    # Hierarchy Check: Cannot edit a user with higher or equal rank (unless rank 1 / admin or self)
-    if curr_role != "admin" and current_user.rank_level != 1 and not _is_system_admin(current_user) and target.id != current_user.id:
-        if target.rank_level <= current_user.rank_level:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Cannot modify user with rank level {target.rank_level} (equal or higher than your rank level {current_user.rank_level})"
-            )
+    priv_changed = False
 
     if payload.display_name is not None:
         target.display_name = payload.display_name
 
     if payload.role_key is not None:
-        target.role_key = payload.role_key
-        matched_role = db.query(CompanyRole).filter(CompanyRole.key == payload.role_key).first()
+        clean_rk = payload.role_key.strip().lower()
+        if not is_sys and clean_rk == "system_admin":
+            raise HTTPException(status_code=403, detail="Only System Super-Admin can assign system_admin.")
+        matched_role = db.query(CompanyRole).filter(CompanyRole.key == clean_rk).first()
+        new_rank_from_role = matched_role.rank_level if matched_role else target.rank_level
+        if not is_sys and not is_admin:
+            if clean_rk == "admin" or new_rank_from_role <= current_user.rank_level or new_rank_from_role <= 1:
+                raise HTTPException(status_code=403, detail="Cannot assign a role equal to or higher than your own.")
+        if not is_sys and new_rank_from_role <= 0:
+            raise HTTPException(status_code=403, detail="Cannot assign rank level 0.")
+        target.role_key = clean_rk
         if matched_role:
             target.rank_level = matched_role.rank_level
+            if clean_rk == "admin":
+                target.role = "admin"
+            elif target.role == "admin" and clean_rk != "system_admin":
+                target.role = "employee"
+        priv_changed = True
 
     if payload.rank_level is not None:
-        if curr_role != "admin" and current_user.rank_level != 1 and not _is_system_admin(current_user):
-            if payload.rank_level <= current_user.rank_level:
+        if not is_sys and payload.rank_level <= 0:
+            raise HTTPException(status_code=403, detail="Only System Super-Admin can assign rank level 0.")
+        if not is_sys and not is_admin:
+            if payload.rank_level <= current_user.rank_level or payload.rank_level <= 1:
                 raise HTTPException(status_code=403, detail="Cannot set rank level equal to or higher than your own.")
         target.rank_level = payload.rank_level
+        priv_changed = True
 
     if payload.role is not None:
-        target.role = payload.role.value if hasattr(payload.role, "value") else str(payload.role)
+        req_role_val = payload.role.value if hasattr(payload.role, "value") else str(payload.role)
+        if not is_sys and not is_admin and req_role_val == "admin":
+            raise HTTPException(status_code=403, detail="Cannot elevate a user to admin role.")
+        target.role = req_role_val
+        priv_changed = True
 
     if payload.is_active is not None:
+        if not is_sys and _is_system_admin(target):
+            raise HTTPException(status_code=403, detail="Cannot deactivate System Super-Admin.")
         target.is_active = payload.is_active
+        priv_changed = True
+
+    if priv_changed:
+        target.token_version = (getattr(target, "token_version", 1) or 1) + 1
 
     db.add(AuditLog(
         user_id=current_user.id,
@@ -163,7 +223,16 @@ def delete_user(user_id: str, db: Session = Depends(get_db), current_user: User 
         raise HTTPException(status_code=403, detail="Access denied: user belongs to different enterprise.")
 
     curr_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "employee")
-    if curr_role != "admin" and current_user.rank_level != 1 and not _is_system_admin(current_user):
+    is_sys = _is_system_admin(current_user)
+    is_admin = curr_role == "admin" or current_user.rank_level == 1
+
+    if not is_sys and not is_admin and current_user.rank_level > 2:
+        raise HTTPException(status_code=403, detail="You do not have permission to delete users.")
+    if not is_sys and _is_system_admin(target):
+        raise HTTPException(status_code=403, detail="Cannot delete System Super-Admin.")
+    if str(target.id) == str(current_user.id):
+        raise HTTPException(status_code=400, detail="Cannot delete your own account.")
+    if not is_sys and not is_admin:
         if target.rank_level <= current_user.rank_level:
             raise HTTPException(status_code=403, detail="Cannot delete user with equal or higher rank level.")
 

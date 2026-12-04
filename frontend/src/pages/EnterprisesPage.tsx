@@ -52,11 +52,12 @@ export default function EnterprisesPage({ currentUser }: EnterprisesPageProps) {
 
   const generateRandomPassword = () => {
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
-    let pwd = "EntPass#";
-    for (let i = 0; i < 6; i++) {
-      pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+    const randomBytes = new Uint32Array(12);
+    window.crypto.getRandomValues(randomBytes);
+    let pwd = "Ent#";
+    for (let i = 0; i < randomBytes.length; i++) {
+      pwd += chars.charAt(randomBytes[i] % chars.length);
     }
-    pwd += "!";
     setTempPassword(pwd);
   };
 

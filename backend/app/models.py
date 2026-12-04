@@ -70,6 +70,7 @@ class User(Base):
     role_key: Mapped[str | None] = mapped_column(String(50), nullable=True, default="employee")
     rank_level: Mapped[int] = mapped_column(Integer, default=5, index=True)
     created_by_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 

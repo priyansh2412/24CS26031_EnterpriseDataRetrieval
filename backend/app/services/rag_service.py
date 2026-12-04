@@ -33,16 +33,44 @@ def answer_question(
     3. Generate grounded answer using Gemini.
     4. Return answer and structured citations.
     """
+    eff_tenant = str(user.tenant_id if user and getattr(user, "tenant_id", None) else settings.default_tenant_id)
+    if user:
+        try:
+            from app.routers.chat import check_document_payload_access
+            raw_pts = search(
+                vector=embed_text(question),
+                limit=5,
+                tenant_id=eff_tenant,
+                principal_keys=None,
+                document_id=document_id,
+            )
+            for pt in (raw_pts or [])[:3]:
+                if (pt.score or 0) >= 0.35:
+                    p = pt.payload or {}
+                    if (p.get("is_temporary") or p.get("source") in ("temp_user", "temp_team")) and not document_id:
+                        if p.get("source") == "temp_user" and str(p.get("uploaded_by_email") or "").strip().lower() != user.email.strip().lower():
+                            continue
+                        if p.get("source") == "temp_team":
+                            continue
+                    if not check_document_payload_access(p, user, db):
+                        return {
+                            "answer": "you can not access this information.",
+                            "sources": [],
+                            "citations": [],
+                        }
+        except Exception:
+            pass
+
     chunks = retrieve_authorized_chunks(
         question=question,
         db=db,
         user=user,
         top_k=top_k or settings.top_k,
         document_id=document_id,
+        tenant_id=eff_tenant,
     )
 
     if not chunks:
-        eff_tenant = str(user.tenant_id if user and getattr(user, "tenant_id", None) else settings.default_tenant_id)
         if user:
             try:
                 raw_pts = search(
@@ -53,11 +81,13 @@ def answer_question(
                     document_id=document_id,
                 )
                 if raw_pts and (raw_pts[0].score or 0) >= 0.35:
-                    return {
-                        "answer": "you can not access this information.",
-                        "sources": [],
-                        "citations": [],
-                    }
+                    p = raw_pts[0].payload or {}
+                    if not (p.get("is_temporary") or p.get("source") in ("temp_user", "temp_team")):
+                        return {
+                            "answer": "you can not access this information.",
+                            "sources": [],
+                            "citations": [],
+                        }
             except Exception:
                 pass
 

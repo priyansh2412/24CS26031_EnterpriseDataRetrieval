@@ -26,6 +26,11 @@ def _to_uuid(val: Any) -> uuid.UUID | None:
         return None
 
 
+def _is_system_admin(user: User) -> bool:
+    role_val = user.role.value if hasattr(user.role, "value") else str(user.role or "employee")
+    return user.email == "system@gmailexample.com" or (role_val == "admin" and getattr(user, "rank_level", 5) == 0)
+
+
 def _generate_temp_password(length: int = 12) -> str:
     """Generates a secure, human-friendly temporary password."""
     alphabet = string.ascii_letters + string.digits + "!@#$%^&*"
@@ -47,13 +52,12 @@ def list_enterprises(
 ):
     """
     List all connected enterprises with admin credentials and status.
-    Accessible to system administrators.
+    Strictly accessible to System Super-Admin only.
     """
-    curr_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "employee")
-    if curr_role != "admin" and current_user.rank_level > 2:
+    if not _is_system_admin(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access restricted to System Administrators and Executives."
+            detail="Access restricted strictly to System Super-Administrator."
         )
 
     enterprises = db.query(EnterpriseAdmin).order_by(EnterpriseAdmin.created_at.desc()).all()
@@ -67,21 +71,27 @@ def create_enterprise(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Add a new Connected Enterprise:
+    Add a new Connected Enterprise (System Super-Admin only):
     1. Generates a temporary password if none provided.
     2. Provisions a distinct tenant record in PostgreSQL.
     3. Provisions a dedicated Qdrant collection / vector space for the enterprise.
-    4. Creates or updates an Admin user with role='admin' & rank_level=1 tied to the enterprise's tenant_id.
-    5. Saves credentials in the enterprise_admins table.
+    4. Creates an Admin user with role='admin' & rank_level=1 tied to the enterprise's tenant_id.
+    5. Saves metadata in the enterprise_admins table.
     """
-    curr_role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "employee")
-    if curr_role != "admin" and current_user.rank_level > 2:
+    if not _is_system_admin(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access restricted to System Administrators."
+            detail="Access restricted strictly to System Super-Administrator."
         )
 
     clean_email = payload.admin_email.strip().lower()
+    existing_user = db.query(User).filter(User.email == clean_email).first()
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A user account with this email already exists. Please use a unique enterprise admin email."
+        )
+
     temp_pwd = payload.temp_password.strip() if payload.temp_password and payload.temp_password.strip() else _generate_temp_password()
 
     # 1. Provision Tenant in PostgreSQL
@@ -109,29 +119,20 @@ def create_enterprise(
     # 2. Provision dedicated Qdrant collection space for this enterprise
     ensure_collection(eff_tenant_id)
 
-    # 3. Ensure admin user exists in users table with role admin, rank level 1, and scoped tenant_id
-    user = db.query(User).filter(User.email == clean_email).first()
-    if not user:
-        user = User(
-            email=clean_email,
-            password_hash=hash_password(temp_pwd),
-            role="admin",
-            role_key="admin",
-            rank_level=1,
-            tenant_id=eff_tenant_id,
-            is_active=True,
-            created_by_id=current_user.id,
-            created_at=datetime.utcnow()
-        )
-        db.add(user)
-        db.flush()
-    else:
-        user.password_hash = hash_password(temp_pwd)
-        user.role = "admin"
-        user.role_key = "admin"
-        user.rank_level = 1
-        user.tenant_id = eff_tenant_id
-        user.is_active = True
+    # 3. Create admin user in users table with role admin, rank level 1, and scoped tenant_id
+    user = User(
+        email=clean_email,
+        password_hash=hash_password(temp_pwd),
+        role="admin",
+        role_key="admin",
+        rank_level=1,
+        tenant_id=eff_tenant_id,
+        is_active=True,
+        created_by_id=current_user.id,
+        created_at=datetime.utcnow()
+    )
+    db.add(user)
+    db.flush()
 
     # 4. Add or update enterprise_admins table
     ent = db.query(EnterpriseAdmin).filter(EnterpriseAdmin.admin_email == clean_email).first()
@@ -179,9 +180,15 @@ def toggle_enterprise_status(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Toggle Active / Deactivated status of an enterprise.
+    Toggle Active / Deactivated status of an enterprise (System Super-Admin only).
     Synchronizes status with User and Tenant records.
     """
+    if not _is_system_admin(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access restricted strictly to System Super-Administrator."
+        )
+
     ent = db.get(EnterpriseAdmin, enterprise_id)
     if not ent:
         raise HTTPException(status_code=404, detail="Enterprise record not found")
@@ -189,15 +196,27 @@ def toggle_enterprise_status(
     ent.is_active = payload.is_active
     ent.updated_at = datetime.utcnow()
 
-    # Sync with users table
+    # Sync with all users in that tenant
+    if ent.tenant_id:
+        tenant_users = db.query(User).filter(User.tenant_id == _to_uuid(ent.tenant_id)).all()
+        for tu in tenant_users:
+            tu.is_active = payload.is_active
+            if not payload.is_active:
+                tu.token_version = (getattr(tu, "token_version", 1) or 1) + 1
+
+    # Sync with primary admin user
     if ent.user_id:
         user = db.get(User, ent.user_id)
         if user:
             user.is_active = payload.is_active
+            if not payload.is_active:
+                user.token_version = (getattr(user, "token_version", 1) or 1) + 1
     else:
         user = db.query(User).filter(User.email == ent.admin_email).first()
         if user:
             user.is_active = payload.is_active
+            if not payload.is_active:
+                user.token_version = (getattr(user, "token_version", 1) or 1) + 1
 
     # Sync with tenants table
     try:
@@ -230,17 +249,24 @@ def delete_enterprise(
     current_user: User = Depends(get_current_user)
 ):
     """
-    Remove an enterprise and deactivate its admin.
+    Remove an enterprise and deactivate its admin (System Super-Admin only).
     """
+    if not _is_system_admin(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access restricted strictly to System Super-Administrator."
+        )
+
     ent = db.get(EnterpriseAdmin, enterprise_id)
     if not ent:
         raise HTTPException(status_code=404, detail="Enterprise record not found")
 
-    # Deactivate corresponding user
+    # Deactivate corresponding user and invalidate sessions
     if ent.user_id:
         user = db.get(User, ent.user_id)
         if user:
             user.is_active = False
+            user.token_version = (getattr(user, "token_version", 1) or 1) + 1
 
     # Mark tenant inactive
     try:

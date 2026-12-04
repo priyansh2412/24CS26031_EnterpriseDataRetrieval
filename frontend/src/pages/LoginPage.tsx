@@ -213,14 +213,30 @@ export default function LoginPage({ onSuccess, theme = "light", onToggleTheme }:
               </div>
             </div>
 
-            {/* Quick Demo Pre-fill helpers */}
+            {/* Quick Login Shortcuts (Login Page Only) */}
             <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap", margin: "2px 0 6px" }}>
-              <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: "600" }}>DEMO SHORTCUTS:</span>
+              <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: "600" }}>QUICK FILL:</span>
               <button
                 type="button"
                 className="chip-btn"
                 style={{ padding: "3px 9px", fontSize: "11px" }}
-                onClick={() => fillCredentials("admin@example.com", "AdminPass123!")}
+                onClick={() => fillCredentials("purvahead@apex.com", "purva123!")}
+              >
+                Purva (HR)
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
+                style={{ padding: "3px 9px", fontSize: "11px" }}
+                onClick={() => fillCredentials("hetu@apex.com", "Hetu123!")}
+              >
+                Hetu (HR)
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
+                style={{ padding: "3px 9px", fontSize: "11px" }}
+                onClick={() => fillCredentials("admin@example.com", "")}
               >
                 Admin (Rank 1)
               </button>
@@ -228,7 +244,7 @@ export default function LoginPage({ onSuccess, theme = "light", onToggleTheme }:
                 type="button"
                 className="chip-btn"
                 style={{ padding: "3px 9px", fontSize: "11px" }}
-                onClick={() => fillCredentials("manager@example.com", "ManagerPass123!")}
+                onClick={() => fillCredentials("manager@example.com", "")}
               >
                 Manager (Rank 3)
               </button>
@@ -236,7 +252,7 @@ export default function LoginPage({ onSuccess, theme = "light", onToggleTheme }:
                 type="button"
                 className="chip-btn"
                 style={{ padding: "3px 9px", fontSize: "11px" }}
-                onClick={() => fillCredentials("employee@example.com", "EmployeePass123!")}
+                onClick={() => fillCredentials("employee@example.com", "")}
               >
                 Employee (Rank 4)
               </button>

@@ -153,6 +153,8 @@ def apply_compatible_migrations() -> None:
                     connection.execute(text("ALTER TABLE users ADD COLUMN created_by_id INTEGER NULL"))
                 if "display_name" not in user_columns:
                     connection.execute(text("ALTER TABLE users ADD COLUMN display_name VARCHAR(255) NULL"))
+                if "token_version" not in user_columns:
+                    connection.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"))
 
             if "audit_logs" in table_names:
                 audit_columns = {column["name"] for column in inspector.get_columns("audit_logs")}
