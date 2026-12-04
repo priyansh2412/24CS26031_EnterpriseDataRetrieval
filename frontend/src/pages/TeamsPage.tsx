@@ -5,7 +5,6 @@ import {
   MessageSquare,
   FolderKanban,
   UserPlus,
-  Trash2,
   Send,
   ShieldCheck,
   FileText,
@@ -14,7 +13,6 @@ import {
   Crown,
   X,
   Paperclip,
-  Upload,
   Loader2,
   Sparkles,
   Tag,
@@ -26,13 +24,13 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Bot,
 } from "lucide-react";
 import {
   TeamChatMessageItem,
   TeamItem,
   UserProfile,
   TempDocItem,
-  JiraLinkItem,
   JiraStatus,
   request,
   getJiraStatus,
@@ -40,6 +38,7 @@ import {
   listTeamJiraIssues,
   confirmJiraSuggestion,
   dismissJiraSuggestion,
+  JiraLinkItem,
 } from "../api";
 
 interface TeamsPageProps {
@@ -81,12 +80,25 @@ function formatDueDateTime(dueDate?: string | null, dueTime?: string | null): st
   return "";
 }
 
+function formatMessageTime(isoDate: string): string {
+  try {
+    return new Date(isoDate).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
 export default function TeamsPage({ currentUser }: TeamsPageProps) {
   const [teams, setTeams] = useState<TeamItem[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [activeTeamId, setActiveTeamId] = useState<number | null>(null);
+  const [teamSearch, setTeamSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [workspaceError, setWorkspaceError] = useState("");
+
+  // Collapsible workspace header drawer ("members" | "jira" | null)
+  const [activeDrawer, setActiveDrawer] = useState<"members" | "jira" | null>(null);
 
   // Create Team Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -101,9 +113,11 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
   const [userSearchTerm, setUserSearchTerm] = useState("");
   const [teamRole, setTeamRole] = useState("member");
   const [addingMember, setAddingMember] = useState(false);
+  const [removingUserId, setRemovingUserId] = useState<string | number | null>(null);
 
   // Shared Chat State & Mode Toggle
   const [chatMessages, setChatMessages] = useState<TeamChatMessageItem[]>([]);
+  const [loadingChat, setLoadingChat] = useState(false);
   const [inputMessage, setInputMessage] = useState("");
   const [sendingChat, setSendingChat] = useState(false);
   const [chatMode, setChatMode] = useState<"ai" | "team">("ai");
@@ -116,20 +130,33 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
   // Jira Integration State
   const [jiraStatus, setJiraStatus] = useState<JiraStatus | null>(null);
   const [linkedJiraIssues, setLinkedJiraIssues] = useState<JiraLinkItem[]>([]);
-  const [jiraBarOpen, setJiraBarOpen] = useState(false);
   const [showJiraModal, setShowJiraModal] = useState(false);
   const [jiraProjectKeyInput, setJiraProjectKeyInput] = useState("");
   const [savingJiraSettings, setSavingJiraSettings] = useState(false);
   const [confirmingLinkId, setConfirmingLinkId] = useState<number | null>(null);
   const [dismissingLinkId, setDismissingLinkId] = useState<number | null>(null);
 
-  // Polling & Scroll Refs
+  // Polling, Scroll & Textarea Refs
   const chatContainerRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastSigRef = useRef<string>("");
   const inFlightActionRef = useRef<boolean>(false);
 
-  const loadTeamsAndUsers = async () => {
-    setLoading(true);
+  const scrollToBottom = (smooth = false) => {
+    setTimeout(() => {
+      const el = chatContainerRef.current;
+      if (el) {
+        if (smooth) {
+          el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+        } else {
+          el.scrollTop = el.scrollHeight;
+        }
+      }
+    }, 50);
+  };
+
+  const loadTeamsAndUsers = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     try {
       const [teamsData, usersData] = await Promise.all([
@@ -138,25 +165,31 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
       ]);
       setTeams(teamsData);
       setAllUsers(usersData);
-      if (teamsData.length > 0 && !activeTeamId) {
+      if (teamsData.length > 0 && (!activeTeamId || !teamsData.some((t) => t.id === activeTeamId))) {
         setActiveTeamId(teamsData[0].id);
+      } else if (teamsData.length === 0) {
+        setActiveTeamId(null);
       }
     } catch (err) {
       setError((err as Error).message || "Failed to load teams");
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   };
 
-  const loadTeamChat = async (tId: number) => {
+  const loadTeamChat = async (tId: number, showLoader = false) => {
+    if (showLoader) setLoadingChat(true);
     try {
       const chatData = await request<TeamChatMessageItem[]>(`/api/teams/${tId}/chat`);
       setChatMessages(chatData);
       lastSigRef.current = chatData
         .map((m) => `${m.id}:${m.message_type || "ai"}:${m.jira?.id || 0}:${m.jira?.status || ""}`)
         .join("|");
+      scrollToBottom(false);
     } catch (err) {
-      console.error("Failed to load team chat", err);
+      setWorkspaceError((err as Error).message || "Failed to load team chat");
+    } finally {
+      if (showLoader) setLoadingChat(false);
     }
   };
 
@@ -187,12 +220,22 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
   // When active team changes
   useEffect(() => {
     if (activeTeamId) {
-      loadTeamChat(activeTeamId);
+      setWorkspaceError("");
+      setActiveDrawer(null);
+      loadTeamChat(activeTeamId, true);
       loadTeamTempDocs(activeTeamId);
       loadLinkedJiraIssues(activeTeamId);
       lastSigRef.current = "";
     }
   }, [activeTeamId]);
+
+  // Auto-resize composer textarea
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 120)}px`;
+    }
+  }, [inputMessage]);
 
   // Close modals on Escape key
   useEffect(() => {
@@ -236,11 +279,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
           setChatMessages(chatData);
 
           if (isNearBottom) {
-            setTimeout(() => {
-              if (chatContainerRef.current) {
-                chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-              }
-            }, 60);
+            scrollToBottom(false);
           }
         }
 
@@ -269,6 +308,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
     const file = e.target.files?.[0];
     if (!file || !activeTeamId) return;
     setUploadingTeamDoc(true);
+    setWorkspaceError("");
     try {
       const formData = new FormData();
       formData.append("file", file);
@@ -278,7 +318,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
       });
       await loadTeamTempDocs(activeTeamId);
     } catch (err) {
-      alert((err as Error).message || "Failed to upload team document");
+      setWorkspaceError((err as Error).message || "Failed to upload team document");
     } finally {
       setUploadingTeamDoc(false);
       if (teamFileInputRef.current) teamFileInputRef.current.value = "";
@@ -287,11 +327,12 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
 
   const handleDeleteTeamTempDoc = async (docId: string) => {
     if (!activeTeamId) return;
+    setWorkspaceError("");
     try {
       await request(`/api/teams/${activeTeamId}/temp-docs/${docId}`, { method: "DELETE" });
       await loadTeamTempDocs(activeTeamId);
     } catch (err) {
-      alert((err as Error).message || "Failed to remove team document");
+      setWorkspaceError((err as Error).message || "Failed to remove team document");
     }
   };
 
@@ -300,6 +341,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
     if (!teamName.trim() || !projectName.trim()) return;
 
     setCreating(true);
+    setWorkspaceError("");
     try {
       const newTeam = await request<TeamItem>("/api/teams", {
         method: "POST",
@@ -309,14 +351,14 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
           description: description.trim(),
         }),
       });
-      setTeams([newTeam, ...teams]);
+      setTeams((prev) => [newTeam, ...prev]);
       setActiveTeamId(newTeam.id);
       setShowCreateModal(false);
       setTeamName("");
       setProjectName("");
       setDescription("");
     } catch (err) {
-      alert((err as Error).message || "Failed to create team");
+      setWorkspaceError((err as Error).message || "Failed to create team");
     } finally {
       setCreating(false);
     }
@@ -327,6 +369,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
     if (!activeTeamId || !selectedUserId) return;
 
     setAddingMember(true);
+    setWorkspaceError("");
     try {
       const updatedTeam = await request<TeamItem>(`/api/teams/${activeTeamId}/members`, {
         method: "POST",
@@ -336,58 +379,89 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
         }),
       });
 
-      setTeams(teams.map((t) => (t.id === activeTeamId ? updatedTeam : t)));
+      setTeams((prev) => prev.map((t) => (t.id === activeTeamId ? updatedTeam : t)));
       setShowAddMemberModal(false);
       setSelectedUserId("");
       setUserSearchTerm("");
       setTeamRole("member");
     } catch (err) {
-      alert((err as Error).message || "Failed to add member to team");
+      setWorkspaceError((err as Error).message || "Failed to add member to team");
     } finally {
       setAddingMember(false);
     }
   };
 
   const handleRemoveMember = async (teamId: number, userId: string | number) => {
-    if (!confirm("Are you sure you want to remove this member from the team?")) return;
+    if (removingUserId) return;
+    setRemovingUserId(userId);
+    setWorkspaceError("");
     try {
       await request(`/api/teams/${teamId}/members/${userId}`, { method: "DELETE" });
-      loadTeamsAndUsers();
+      setTeams((prev) =>
+        prev.map((t) =>
+          t.id === teamId
+            ? { ...t, members: t.members.filter((m) => String(m.user_id) !== String(userId)) }
+            : t
+        )
+      );
     } catch (err) {
-      alert((err as Error).message || "Failed to remove member");
+      setWorkspaceError((err as Error).message || "Failed to remove member");
+    } finally {
+      setRemovingUserId(null);
     }
   };
 
-  const handleSendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitChatMessage = async () => {
     if (!activeTeamId || !inputMessage.trim() || sendingChat) return;
 
     const messageText = inputMessage.trim();
+    const activeMode = chatMode;
     setInputMessage("");
+    setWorkspaceError("");
     setSendingChat(true);
+    scrollToBottom(true);
 
     try {
       const newMsg = await request<TeamChatMessageItem>(`/api/teams/${activeTeamId}/chat`, {
         method: "POST",
-        body: JSON.stringify({ message: messageText, mode: chatMode }),
+        body: JSON.stringify({ message: messageText, mode: activeMode }),
       });
 
-      setChatMessages((prev) => [...prev, newMsg]);
-      setTimeout(() => {
-        if (chatContainerRef.current) {
-          chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-        }
-      }, 50);
+      setChatMessages((prev) => {
+        const updated = [...prev, newMsg];
+        lastSigRef.current = updated
+          .map((m) => `${m.id}:${m.message_type || "ai"}:${m.jira?.id || 0}:${m.jira?.status || ""}`)
+          .join("|");
+        return updated;
+      });
+      scrollToBottom(true);
+
+      // In team mode, backend runs Jira intent detection in a background task.
+      // Refresh shortly after so any Jira suggestion card appears promptly.
+      if (activeMode === "team") {
+        setTimeout(() => {
+          if (!inFlightActionRef.current) {
+            loadTeamChat(activeTeamId, false);
+          }
+        }, 1600);
+      }
     } catch (err) {
-      alert((err as Error).message || "Failed to send chat message");
+      setInputMessage(messageText);
+      setWorkspaceError((err as Error).message || "Failed to send message");
     } finally {
       setSendingChat(false);
     }
   };
 
+  const handleSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitChatMessage();
+  };
+
   const handleConfirmSuggestion = async (linkId: number) => {
     if (confirmingLinkId) return;
     setConfirmingLinkId(linkId);
+    setWorkspaceError("");
     inFlightActionRef.current = true;
     try {
       const updated = await confirmJiraSuggestion(linkId);
@@ -398,10 +472,9 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
         loadLinkedJiraIssues(activeTeamId);
       }
     } catch (err) {
-      const msg = (err as Error).message || "Failed to create Jira issue";
-      alert(msg);
+      setWorkspaceError((err as Error).message || "Failed to create Jira issue");
       if (activeTeamId) {
-        loadTeamChat(activeTeamId);
+        loadTeamChat(activeTeamId, false);
       }
     } finally {
       setConfirmingLinkId(null);
@@ -412,6 +485,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
   const handleDismissSuggestion = async (linkId: number) => {
     if (dismissingLinkId) return;
     setDismissingLinkId(linkId);
+    setWorkspaceError("");
     inFlightActionRef.current = true;
     try {
       await dismissJiraSuggestion(linkId);
@@ -423,7 +497,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
         )
       );
     } catch (err) {
-      alert((err as Error).message || "Failed to dismiss suggestion");
+      setWorkspaceError((err as Error).message || "Failed to dismiss suggestion");
     } finally {
       setDismissingLinkId(null);
       inFlightActionRef.current = false;
@@ -432,17 +506,26 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
 
   const currentTeam = teams.find((t) => t.id === activeTeamId);
 
+  const filteredTeams = teams.filter((t) => {
+    if (!teamSearch.trim()) return true;
+    const q = teamSearch.toLowerCase();
+    return (
+      t.name.toLowerCase().includes(q) ||
+      t.project_name.toLowerCase().includes(q) ||
+      (t.jira_project_key && t.jira_project_key.toLowerCase().includes(q))
+    );
+  });
+
   const isLeadOrAdmin = Boolean(
     currentUser &&
-    currentTeam && (
-      currentUser.rank_level <= 2 ||
-      currentUser.role === "admin" ||
-      currentUser.role_key === "admin" ||
-      String(currentTeam.created_by_id) === String(currentUser.id) ||
-      currentTeam.members.some(
-        (m) => String(m.user_id) === String(currentUser.id) && m.role_in_team === "lead"
-      )
-    )
+      currentTeam &&
+      (currentUser.rank_level <= 2 ||
+        currentUser.role === "admin" ||
+        currentUser.role_key === "admin" ||
+        String(currentTeam.created_by_id) === String(currentUser.id) ||
+        currentTeam.members.some(
+          (m) => String(m.user_id) === String(currentUser.id) && m.role_in_team === "lead"
+        ))
   );
 
   const openJiraSettingsModal = () => {
@@ -457,6 +540,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
     e.preventDefault();
     if (!activeTeamId) return;
     setSavingJiraSettings(true);
+    setWorkspaceError("");
     try {
       const res = await updateTeamJiraSettings(activeTeamId, jiraProjectKeyInput.trim() || null);
       setTeams((prev) =>
@@ -464,30 +548,55 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
       );
       setShowJiraModal(false);
     } catch (err) {
-      alert((err as Error).message || "Failed to update Jira settings");
+      setWorkspaceError((err as Error).message || "Failed to update Jira settings");
     } finally {
       setSavingJiraSettings(false);
     }
   };
 
+  const toggleDrawer = (drawer: "members" | "jira") => {
+    setActiveDrawer((prev) => (prev === drawer ? null : drawer));
+  };
+
   return (
     <div className="teams-page">
-      <header className="page-heading">
-        <div>
-          <div className="eyebrow">
-            <Users size={14} /> ENTERPRISE TEAMS & PROJECT CHATBOTS
+      {/* Compact Page Header */}
+      <header className="teams-page-header">
+        <div className="teams-page-title-wrap">
+          <div className="eyebrow" style={{ marginBottom: "2px" }}>
+            <Users size={13} /> ENTERPRISE TEAMS & PROJECT CHATBOTS
           </div>
-          <h1>Team Workspaces & Shared Project Chatbots</h1>
-          <p className="subheading">
-            Build teams for specific company projects and collaborate with a shared team AI search assistant.
-          </p>
+          <div className="teams-title-row">
+            <h1>Team Workspaces</h1>
+            <span className="teams-subtitle-inline">
+              Collaborate with teammates, sync tasks to Jira, and query scoped project knowledge.
+            </span>
+          </div>
         </div>
-        <button className="btn-primary" onClick={() => setShowCreateModal(true)}>
-          <Plus size={16} /> Build New Team
+        <button
+          type="button"
+          className="btn btn-primary btn-pill"
+          onClick={() => setShowCreateModal(true)}
+        >
+          <Plus size={16} />
+          <span>Build New Team</span>
         </button>
       </header>
 
-      {error && <div className="alert-banner error margin-bottom">{error}</div>}
+      {error && (
+        <div className="alert-banner error" style={{ marginBottom: "12px", flexShrink: 0 }}>
+          <AlertCircle size={16} />
+          <span>{error}</span>
+          <button
+            type="button"
+            className="banner-dismiss-btn"
+            onClick={() => setError("")}
+            aria-label="Dismiss error"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       <div className="teams-layout">
         {/* Left Sidebar: Team List */}
@@ -495,26 +604,59 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
           <div className="teams-sidebar-header">
             <div className="card-header-title">
               <FolderKanban size={16} />
-              <span>Project Teams ({teams.length})</span>
+              <span>Project Teams</span>
+              <span className="teams-count-badge">{teams.length}</span>
             </div>
             <button
               type="button"
-              className="btn-pill btn-primary"
-              style={{ fontSize: "12px", padding: "4px 10px" }}
+              className="btn-icon"
               onClick={() => setShowCreateModal(true)}
               title="Build New Team"
+              aria-label="Build New Team"
             >
-              <Plus size={13} /> New team
+              <Plus size={16} />
             </button>
           </div>
 
+          {teams.length > 0 && (
+            <div className="teams-sidebar-search">
+              <Search size={14} className="teams-search-icon" />
+              <input
+                type="text"
+                placeholder="Filter teams or projects..."
+                value={teamSearch}
+                onChange={(e) => setTeamSearch(e.target.value)}
+              />
+              {teamSearch && (
+                <button
+                  type="button"
+                  className="teams-search-clear"
+                  onClick={() => setTeamSearch("")}
+                  aria-label="Clear filter"
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="team-list">
-            {teams.length === 0 ? (
-              <div className="empty-subtext" style={{ padding: "24px 16px", textAlign: "center", color: "var(--text-muted)", fontSize: "12.5px" }}>
-                No active project teams yet. Click "New team" to create one.
+            {loading && teams.length === 0 ? (
+              <div className="teams-sidebar-empty">
+                <Loader2 size={20} className="spin-animate" />
+                <span>Loading teams...</span>
+              </div>
+            ) : filteredTeams.length === 0 ? (
+              <div className="teams-sidebar-empty">
+                <FolderKanban size={22} />
+                <span>
+                  {teams.length === 0
+                    ? 'No project teams yet. Click "Build New Team" to create one.'
+                    : `No teams match "${teamSearch}".`}
+                </span>
               </div>
             ) : (
-              teams.map((t) => (
+              filteredTeams.map((t) => (
                 <div
                   key={t.id}
                   className={`team-item-card ${activeTeamId === t.id ? "active" : ""}`}
@@ -522,11 +664,19 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
                 >
                   <div className="team-avatar">{(t.name || "T").slice(0, 2).toUpperCase()}</div>
                   <div className="team-item-info">
-                    <div className="team-item-title">{t.name}</div>
-                    <div className="team-project-tag">
-                      <FolderKanban size={12} /> {t.project_name}
+                    <div className="team-item-top-row">
+                      <span className="team-item-title">{t.name}</span>
+                      {t.jira_project_key && (
+                        <span className="team-jira-mini-tag">{t.jira_project_key}</span>
+                      )}
                     </div>
-                    <div className="team-meta">{t.members.length} members</div>
+                    <div className="team-project-tag">
+                      <FolderKanban size={11} />
+                      <span>{t.project_name}</span>
+                    </div>
+                    <div className="team-meta">
+                      {t.members.length} {t.members.length === 1 ? "member" : "members"}
+                    </div>
                   </div>
                 </div>
               ))
@@ -537,367 +687,436 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
         {/* Right Area: Team Workspace & Shared Chatbot */}
         {currentTeam ? (
           <main className="team-workspace-card card-glass">
+            {/* Clean Unified Workspace Header */}
             <header className="team-workspace-header">
-              <div>
-                <h2>{currentTeam.name}</h2>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "4px" }}>
-                  <div className="project-badge">
-                    <FolderKanban size={14} /> Project Scope: {currentTeam.project_name}
-                  </div>
-                  {/* Overlapping member avatar stack */}
-                  <div className="avatar-stack">
-                    {currentTeam.members.slice(0, 5).map((m) => (
-                      <div
-                        key={m.id}
-                        className="avatar-stack-item"
-                        title={`${m.user_email} (${m.role_in_team})`}
-                      >
+              <div className="team-workspace-identity">
+                <div className="team-workspace-title-row">
+                  <h2>{currentTeam.name}</h2>
+                  <span className="project-badge">
+                    <FolderKanban size={13} />
+                    <span>{currentTeam.project_name}</span>
+                  </span>
+                </div>
+                {currentTeam.description && (
+                  <p className="team-desc" title={currentTeam.description}>
+                    {currentTeam.description}
+                  </p>
+                )}
+              </div>
+
+              <div className="team-header-actions">
+                {/* Interactive Members Pill */}
+                <button
+                  type="button"
+                  className={`workspace-pill-btn ${activeDrawer === "members" ? "active" : ""}`}
+                  onClick={() => toggleDrawer("members")}
+                  title="View and manage team members"
+                >
+                  <div className="avatar-stack compact">
+                    {currentTeam.members.slice(0, 3).map((m) => (
+                      <div key={m.id} className="avatar-stack-item">
                         {(m.user_email || "U").slice(0, 1).toUpperCase()}
                       </div>
                     ))}
-                    {currentTeam.members.length > 5 && (
-                      <div className="avatar-stack-more">
-                        +{currentTeam.members.length - 5}
-                      </div>
+                    {currentTeam.members.length > 3 && (
+                      <div className="avatar-stack-more">+{currentTeam.members.length - 3}</div>
                     )}
                   </div>
-                </div>
-                {currentTeam.description && <p className="team-desc">{currentTeam.description}</p>}
-              </div>
-              <div className="team-header-actions">
-                <button
-                  type="button"
-                  className="btn-pill btn-secondary jira-header-btn"
-                  onClick={openJiraSettingsModal}
-                  title="Configure Jira project integration for this team"
-                >
-                  <Tag size={14} />
-                  <span>Jira</span>
-                  <span className={`jira-status-dot ${jiraStatus?.configured ? "connected" : "disconnected"}`} />
+                  <span>{currentTeam.members.length}</span>
+                  {activeDrawer === "members" ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </button>
+
+                {/* Interactive Linked Jira Issues Pill */}
                 <button
                   type="button"
-                  className="btn-pill btn-secondary"
+                  className={`workspace-pill-btn ${activeDrawer === "jira" ? "active" : ""}`}
+                  onClick={() => toggleDrawer("jira")}
+                  title="View Jira issues created from this team"
+                >
+                  <Tag size={13} className="jira-bar-icon" />
+                  <span>Issues ({linkedJiraIssues.length})</span>
+                  {activeDrawer === "jira" ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
+
+                {/* Jira Settings Button */}
+                <button
+                  type="button"
+                  className="workspace-pill-btn"
+                  onClick={openJiraSettingsModal}
+                  title="Configure Jira Cloud project integration"
+                >
+                  <span
+                    className={`jira-status-dot ${jiraStatus?.configured ? "connected" : "disconnected"}`}
+                  />
+                  <span>
+                    Jira{currentTeam.jira_project_key ? ` · ${currentTeam.jira_project_key}` : ""}
+                  </span>
+                </button>
+
+                {/* Add Member Action */}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-pill workspace-add-member-btn"
                   onClick={() => setShowAddMemberModal(true)}
                 >
-                  <UserPlus size={15} />
+                  <UserPlus size={14} />
                   <span>Add member</span>
                 </button>
               </div>
             </header>
 
-            {/* Team Members Strip */}
-            <div className="members-strip">
-              <span className="strip-title">TEAM MEMBERS:</span>
-              <div className="members-pills">
-                {currentTeam.members.map((m) => (
-                  <span key={m.id} className="member-pill">
-                    <span className="member-email">{m.user_email}</span>
-                    <span className="role-tag">{m.role_in_team}</span>
-                    {currentUser && currentUser.rank_level <= 2 && (
-                      <button
-                        type="button"
-                        className="remove-member-btn"
-                        onClick={() => handleRemoveMember(currentTeam.id, m.user_id)}
-                        title="Remove member"
-                      >
-                        ×
-                      </button>
-                    )}
+            {/* Collapsible Members Drawer */}
+            {activeDrawer === "members" && (
+              <div className="workspace-drawer">
+                <div className="workspace-drawer-head">
+                  <span className="workspace-drawer-title">
+                    Team Members ({currentTeam.members.length})
                   </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Linked Jira Issues Collapsible Bar */}
-            <div className="jira-linked-bar">
-              <div className="jira-linked-header" onClick={() => setJiraBarOpen(!jiraBarOpen)}>
-                <div className="jira-linked-header-left">
-                  <Tag size={13} className="jira-bar-icon" />
-                  <span className="jira-linked-title">LINKED JIRA ISSUES ({linkedJiraIssues.length}):</span>
-                </div>
-                <div className="jira-linked-header-right">
-                  {linkedJiraIssues.length > 0 && !jiraBarOpen && (
-                    <span className="jira-latest-badge">
-                      Latest: {linkedJiraIssues[0].jira_key}
-                    </span>
-                  )}
-                  <button type="button" className="jira-collapse-btn" aria-label="Toggle linked Jira issues">
-                    {jiraBarOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  <button
+                    type="button"
+                    className="workspace-drawer-close"
+                    onClick={() => setActiveDrawer(null)}
+                    aria-label="Close members drawer"
+                  >
+                    <X size={14} />
                   </button>
                 </div>
-              </div>
-
-              {jiraBarOpen && (
-                <div className="jira-linked-content">
-                  {linkedJiraIssues.length === 0 ? (
-                    <div className="jira-linked-empty">
-                      No Jira issues created from team chat yet. Messages containing tasks or meetings will offer a "Create Jira task?" button.
-                    </div>
-                  ) : (
-                    <div className="jira-issues-list">
-                      {linkedJiraIssues.map((issue) => (
-                        <a
-                          key={issue.id}
-                          href={issue.jira_url || "#"}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="jira-issue-pill"
-                          title={`Open ${issue.jira_key} in Jira Cloud`}
+                <div className="members-pills">
+                  {currentTeam.members.map((m) => (
+                    <span key={m.id} className="member-pill">
+                      <span className="member-email">{m.user_email}</span>
+                      <span className="role-tag">{m.role_in_team}</span>
+                      {isLeadOrAdmin && String(m.user_id) !== String(currentUser?.id) && (
+                        <button
+                          type="button"
+                          className="remove-member-btn"
+                          onClick={() => handleRemoveMember(currentTeam.id, m.user_id)}
+                          disabled={removingUserId === m.user_id}
+                          title="Remove member from team"
                         >
-                          <span className="jira-pill-key">{issue.jira_key}</span>
-                          <span className="jira-pill-title">{issue.title}</span>
-                          <ExternalLink size={11} className="jira-pill-external" />
-                        </a>
-                      ))}
-                    </div>
-                  )}
+                          {removingUserId === m.user_id ? (
+                            <Loader2 size={11} className="spin-animate" />
+                          ) : (
+                            <X size={12} />
+                          )}
+                        </button>
+                      )}
+                    </span>
+                  ))}
                 </div>
-              )}
-            </div>
-
-            {/* Shared Chatbot Section */}
-            <div className="team-chat-container">
-              <div className="chat-section-header">
-                <MessageSquare size={16} />
-                <span>Shared Team Chatbot Assistant ({currentTeam.project_name})</span>
               </div>
+            )}
 
-              <div className="team-chat-messages" ref={chatContainerRef}>
-                {chatMessages.length === 0 ? (
-                  <div className="empty-chat-state">
-                    <MessageSquare size={32} />
-                    <p>No query history in this project team yet.</p>
-                    <span>Send a message to your team or ask the AI assistant questions about documents.</span>
+            {/* Collapsible Linked Jira Issues Drawer */}
+            {activeDrawer === "jira" && (
+              <div className="workspace-drawer">
+                <div className="workspace-drawer-head">
+                  <span className="workspace-drawer-title">
+                    Linked Jira Issues ({linkedJiraIssues.length})
+                  </span>
+                  <button
+                    type="button"
+                    className="workspace-drawer-close"
+                    onClick={() => setActiveDrawer(null)}
+                    aria-label="Close Jira issues drawer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                {linkedJiraIssues.length === 0 ? (
+                  <div className="jira-linked-empty">
+                    No Jira issues created from team chat yet. Switch to{" "}
+                    <strong>Message team</strong> mode to send tasks or deadlines and confirm them
+                    into Jira.
                   </div>
                 ) : (
-                  chatMessages.map((msg) => {
-                    const isTeamMsg = msg.message_type === "team";
+                  <div className="jira-issues-list">
+                    {linkedJiraIssues.map((issue) => (
+                      <a
+                        key={issue.id}
+                        href={issue.jira_url || "#"}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="jira-issue-pill"
+                        title={`Open ${issue.jira_key} in Jira Cloud`}
+                      >
+                        <span className="jira-pill-key">{issue.jira_key}</span>
+                        <span className="jira-pill-title">{issue.title}</span>
+                        <ExternalLink size={11} className="jira-pill-external" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
-                    if (isTeamMsg) {
-                      const isOwn = currentUser && msg.user_email === currentUser.email;
-                      // Team mode: Single bubble for team members
+            {/* Workspace Inline Error Banner */}
+            {workspaceError && (
+              <div className="workspace-inline-error">
+                <AlertCircle size={14} />
+                <span>{workspaceError}</span>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceError("")}
+                  aria-label="Dismiss error"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            {/* Chat Feed & Pinned Composer */}
+            <div className="team-chat-container">
+              <div className="team-chat-messages" ref={chatContainerRef}>
+                {loadingChat ? (
+                  <div className="empty-chat-state">
+                    <Loader2 size={26} className="spin-animate" />
+                    <p>Loading workspace conversation...</p>
+                  </div>
+                ) : chatMessages.length === 0 ? (
+                  <div className="empty-chat-state">
+                    <MessageSquare size={32} />
+                    <p>No messages in {currentTeam.name} yet.</p>
+                    <span>
+                      Use <strong>Ask AI</strong> to search project documents, or switch to{" "}
+                      <strong>Message team</strong> to chat with colleagues and create Jira tasks.
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    {chatMessages.map((msg) => {
+                      const isTeamMsg = msg.message_type === "team";
+
+                      if (isTeamMsg) {
+                        const isOwn = Boolean(currentUser && msg.user_email === currentUser.email);
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`team-chat-thread team-mode-thread ${
+                              isOwn ? "own-thread" : "other-thread"
+                            }`}
+                          >
+                            <div className={`chat-msg team-member-msg ${isOwn ? "own-msg" : "other-msg"}`}>
+                              <div className="msg-header">
+                                <strong className="sender">{isOwn ? "You" : msg.user_email}</strong>
+                                <span className="time">{formatMessageTime(msg.created_at)}</span>
+                              </div>
+                              <div className="msg-body">{msg.message}</div>
+                            </div>
+
+                            {/* Jira Suggestion / Linked Card */}
+                            {msg.jira && msg.jira.status !== "dismissed" && (
+                              <div className={`jira-suggestion-card status-${msg.jira.status}`}>
+                                {msg.jira.status === "creating" ? (
+                                  <div className="jira-card-loading">
+                                    <Loader2 size={15} className="spin-animate" />
+                                    <span>Creating Jira issue...</span>
+                                  </div>
+                                ) : msg.jira.status === "created" ? (
+                                  <div className="jira-card-created">
+                                    <div className="jira-created-row">
+                                      <span className="jira-created-label">Linked to Jira:</span>
+                                      <a
+                                        href={msg.jira.jira_url || "#"}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="jira-key-badge"
+                                        title="Open issue in Jira Cloud"
+                                      >
+                                        <Tag size={12} />
+                                        <span>{msg.jira.jira_key}</span>
+                                        <ExternalLink size={11} />
+                                      </a>
+                                      {msg.jira.assigned_in_jira === false && msg.jira.assignee_hint && (
+                                        <span
+                                          className="jira-unassigned-note"
+                                          title="Assignee could not be mapped to an active Jira account"
+                                        >
+                                          (Unassigned in Jira)
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="jira-card-header">
+                                      <div className="jira-card-title-wrap">
+                                        <Sparkles size={13} className="jira-sparkle-icon" />
+                                        <strong>Create Jira task?</strong>
+                                      </div>
+                                      <span className="jira-suggestion-title">{msg.jira.title}</span>
+                                    </div>
+
+                                    <div className="jira-chips-row">
+                                      <span className={`jira-chip chip-intent-${msg.jira.intent}`}>
+                                        {msg.jira.intent === "meeting" ? (
+                                          <Calendar size={12} />
+                                        ) : (
+                                          <Tag size={12} />
+                                        )}
+                                        <span>
+                                          {msg.jira.intent === "meeting"
+                                            ? "Meeting"
+                                            : msg.jira.intent === "deadline"
+                                            ? "Deadline"
+                                            : "Task"}
+                                        </span>
+                                      </span>
+
+                                      <span className="jira-chip chip-assignee">
+                                        <User size={12} />
+                                        <span>
+                                          {msg.jira.assignee_name || msg.jira.assignee_hint || "Unassigned"}
+                                        </span>
+                                      </span>
+
+                                      {(msg.jira.due_date || msg.jira.due_time) && (
+                                        <span className="jira-chip chip-due">
+                                          <Clock size={12} />
+                                          <span>{formatDueDateTime(msg.jira.due_date, msg.jira.due_time)}</span>
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {msg.jira.status === "failed" && msg.jira.error_message && (
+                                      <div className="jira-card-error">
+                                        <AlertCircle size={13} />
+                                        <span>{msg.jira.error_message}</span>
+                                      </div>
+                                    )}
+
+                                    <div className="jira-card-actions">
+                                      <button
+                                        type="button"
+                                        className="btn-jira-create"
+                                        onClick={() => handleConfirmSuggestion(msg.jira!.id)}
+                                        disabled={
+                                          confirmingLinkId === msg.jira.id ||
+                                          dismissingLinkId === msg.jira.id
+                                        }
+                                      >
+                                        {confirmingLinkId === msg.jira.id ? (
+                                          <>
+                                            <Loader2 size={13} className="spin-animate" />
+                                            <span>Creating...</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Plus size={13} />
+                                            <span>{msg.jira.status === "failed" ? "Retry" : "Create"}</span>
+                                          </>
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn-jira-dismiss"
+                                        onClick={() => handleDismissSuggestion(msg.jira!.id)}
+                                        disabled={
+                                          confirmingLinkId === msg.jira.id ||
+                                          dismissingLinkId === msg.jira.id
+                                        }
+                                      >
+                                        {dismissingLinkId === msg.jira.id ? (
+                                          <Loader2 size={13} className="spin-animate" />
+                                        ) : (
+                                          "Dismiss"
+                                        )}
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      // AI Mode thread
+                      const isOwnAi = Boolean(currentUser && msg.user_email === currentUser.email);
                       return (
-                        <div key={msg.id} className="team-chat-thread team-mode-thread">
-                          <div className={`chat-msg team-member-msg ${isOwn ? "own-msg" : "other-msg"}`}>
+                        <div key={msg.id} className="team-chat-thread">
+                          <div className="chat-msg user-msg">
                             <div className="msg-header">
-                              <strong className="sender">{isOwn ? "You" : msg.user_email}</strong>
-                              <span className="time">{new Date(msg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                              <strong className="sender">{isOwnAi ? "You" : msg.user_email}</strong>
+                              <span className="time">{formatMessageTime(msg.created_at)}</span>
                             </div>
                             <div className="msg-body">{msg.message}</div>
                           </div>
 
-                          {/* Jira Suggestion Card */}
-                          {msg.jira && msg.jira.status !== "dismissed" && (
-                            <div className={`jira-suggestion-card status-${msg.jira.status}`}>
-                              {msg.jira.status === "creating" ? (
-                                <div className="jira-card-loading">
-                                  <Loader2 size={16} className="spin-animate" />
-                                  <span>Creating Jira issue...</span>
-                                </div>
-                              ) : msg.jira.status === "created" ? (
-                                <div className="jira-card-created">
-                                  <div className="jira-created-row">
-                                    <span className="jira-created-label">Linked to Jira:</span>
-                                    <a
-                                      href={msg.jira.jira_url || "#"}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="jira-key-badge"
-                                      title="Open issue in Jira Cloud"
-                                    >
-                                      <Tag size={12} />
-                                      <span>{msg.jira.jira_key}</span>
-                                      <ExternalLink size={11} />
-                                    </a>
-                                    {msg.jira.assigned_in_jira === false && msg.jira.assignee_hint && (
-                                      <span
-                                        className="jira-unassigned-note"
-                                        title="Assignee was not mapped to an active Jira account"
-                                      >
-                                        (Unassigned in Jira)
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              ) : (
-                                // "pending" or "failed"
-                                <>
-                                  <div className="jira-card-header">
-                                    <div className="jira-card-title-wrap">
-                                      <Sparkles size={14} className="jira-sparkle-icon" />
-                                      <strong>Create Jira task?</strong>
-                                    </div>
-                                    <span className="jira-suggestion-title">{msg.jira.title}</span>
-                                  </div>
-
-                                  <div className="jira-chips-row">
-                                    <span className={`jira-chip chip-intent-${msg.jira.intent}`}>
-                                      {msg.jira.intent === "meeting" ? <Calendar size={12} /> : <Tag size={12} />}
-                                      <span>
-                                        {msg.jira.intent === "meeting"
-                                          ? "Meeting"
-                                          : msg.jira.intent === "deadline"
-                                          ? "Deadline"
-                                          : "Task"}
-                                      </span>
-                                    </span>
-
-                                    <span className="jira-chip chip-assignee">
-                                      <User size={12} />
-                                      <span>{msg.jira.assignee_name || msg.jira.assignee_hint || "Unassigned"}</span>
-                                    </span>
-
-                                    {(msg.jira.due_date || msg.jira.due_time) && (
-                                      <span className="jira-chip chip-due">
-                                        <Clock size={12} />
-                                        <span>{formatDueDateTime(msg.jira.due_date, msg.jira.due_time)}</span>
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  {msg.jira.status === "failed" && msg.jira.error_message && (
-                                    <div className="jira-card-error">
-                                      <AlertCircle size={13} />
-                                      <span>{msg.jira.error_message}</span>
-                                    </div>
-                                  )}
-
-                                  <div className="jira-card-actions">
-                                    <button
-                                      type="button"
-                                      className="btn-jira-create"
-                                      onClick={() => handleConfirmSuggestion(msg.jira!.id)}
-                                      disabled={confirmingLinkId === msg.jira.id || dismissingLinkId === msg.jira.id}
-                                    >
-                                      {confirmingLinkId === msg.jira.id ? (
-                                        <>
-                                          <Loader2 size={13} className="spin-animate" />
-                                          <span>Creating...</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Plus size={13} />
-                                          <span>{msg.jira.status === "failed" ? "Retry" : "Create"}</span>
-                                        </>
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="btn-jira-dismiss"
-                                      onClick={() => handleDismissSuggestion(msg.jira!.id)}
-                                      disabled={confirmingLinkId === msg.jira.id || dismissingLinkId === msg.jira.id}
-                                    >
-                                      {dismissingLinkId === msg.jira.id ? (
-                                        <Loader2 size={13} className="spin-animate" />
-                                      ) : (
-                                        "Dismiss"
-                                      )}
-                                    </button>
-                                  </div>
-                                </>
-                              )}
+                          <div className="chat-msg assistant-msg">
+                            <div className="msg-header">
+                              <strong className="sender">
+                                <ShieldCheck size={14} /> Team AI Assistant
+                              </strong>
                             </div>
-                          )}
+                            <div className="msg-body">{msg.response}</div>
+
+                            {msg.citations && msg.citations.length > 0 && (
+                              <div className="citations-list">
+                                <div className="citations-head">Retrieved Sources</div>
+                                <div className="citations-chips-wrap">
+                                  {msg.citations.map((c, idx) => (
+                                    <div key={idx} className="citation-chip">
+                                      <FileText size={12} />
+                                      <span>
+                                        {c.document_name} (Chunk #{c.chunk_index})
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       );
-                    }
+                    })}
 
-                    // AI mode (default/legacy behavior unchanged)
-                    return (
-                      <div key={msg.id} className="team-chat-thread">
-                        <div className="chat-msg user-msg">
-                          <div className="msg-header">
-                            <strong className="sender">{msg.user_email}</strong>
-                            <span className="time">{new Date(msg.created_at).toLocaleTimeString()}</span>
+                    {sendingChat && chatMode === "ai" && (
+                      <div className="team-chat-thread">
+                        <div className="chat-msg assistant-msg thinking-bubble">
+                          <div className="thinking-dots">
+                            <span />
+                            <span />
+                            <span />
                           </div>
-                          <div className="msg-body">{msg.message}</div>
-                        </div>
-
-                        <div className="chat-msg assistant-msg">
-                          <div className="msg-header">
-                            <strong className="sender">
-                              <ShieldCheck size={14} /> Team AI Assistant
-                            </strong>
-                          </div>
-                          <div className="msg-body">{msg.response}</div>
-
-                          {msg.citations && msg.citations.length > 0 && (
-                            <div className="citations-list">
-                              <div className="citations-head">Retrieved Sources:</div>
-                              {msg.citations.map((c, idx) => (
-                                <div key={idx} className="citation-chip">
-                                  <FileText size={12} />
-                                  <span>{c.document_name} (Chunk #{c.chunk_index})</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                          <span>Searching {currentTeam.project_name} knowledge & synthesizing answer...</span>
                         </div>
                       </div>
-                    );
-                  })
+                    )}
+                  </>
                 )}
               </div>
 
-              {/* Active Temporary Team Documents */}
-              {teamTempDocs.length > 0 && (
-                <div className="temp-docs-chat-badge-bar team-temp-badge-bar">
-                  <div className="temp-docs-badge-label">
-                    <Sparkles size={13} style={{ color: "#2563eb" }} />
-                    <span>Attached Team Documents (Scoped to {currentTeam.name}):</span>
-                  </div>
-                  <div className="temp-docs-chips-list">
-                    {teamTempDocs.map((doc) => (
-                      <div key={doc.document_id} className="temp-doc-active-chip">
-                        <FileText size={13} className="chip-file-icon" />
-                        <span className="chip-file-name" title={doc.name}>{doc.name}</span>
-                        <span className="chip-chunks-count">({doc.chunk_count} chunks in Qdrant)</span>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTeamTempDoc(doc.document_id)}
-                          className="chip-remove-btn"
-                          title="Remove document from team Qdrant vectors"
-                        >
-                          <X size={13} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Mode Toggle Control Bar */}
-              <div className="chat-mode-control-bar">
-                <div className="segmented" role="radiogroup" aria-label="Chat Mode">
-                  <button
-                    type="button"
-                    className={`segmented-btn ${chatMode === "ai" ? "active" : ""}`}
-                    onClick={() => setChatMode("ai")}
-                    title="Ask the Team AI Assistant questions about documents and project scope"
-                  >
-                    <Sparkles size={13} />
-                    <span>Ask AI</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`segmented-btn ${chatMode === "team" ? "active" : ""}`}
-                    onClick={() => setChatMode("team")}
-                    title="Send a message to team members. Tasks & meetings can be exported to Jira."
-                  >
-                    <Users size={13} />
-                    <span>Message team</span>
-                  </button>
-                </div>
-                {chatMode === "team" && (
-                  <span className="chat-mode-hint">
-                    Visible to teammates. Tasks and meetings can be sent to Jira.
-                  </span>
-                )}
-              </div>
-
-              {/* Chat Input Bar */}
+              {/* Pinned Bottom Composer */}
               <div className="team-chat-input-wrap">
+                {teamTempDocs.length > 0 && (
+                  <div className="temp-docs-chat-badge-bar team-temp-badge-bar">
+                    <div className="temp-docs-badge-label">
+                      <Sparkles size={13} style={{ color: "var(--accent)" }} />
+                      <span>Team Docs:</span>
+                    </div>
+                    <div className="temp-docs-chips-list">
+                      {teamTempDocs.map((doc) => (
+                        <div key={doc.document_id} className="temp-doc-active-chip">
+                          <FileText size={12} className="chip-file-icon" />
+                          <span className="chip-file-name" title={doc.name}>
+                            {doc.name}
+                          </span>
+                          <span className="chip-chunks-count">({doc.chunk_count})</span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTeamTempDoc(doc.document_id)}
+                            className="chip-remove-btn"
+                            title="Remove document from team vectors"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <form onSubmit={handleSendChat} className="glowing-glass-input-wrapper">
                   <input
                     type="file"
@@ -907,23 +1126,50 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
                     onChange={handleTeamFileUpload}
                   />
                   <div className="glowing-glass-input-inner">
-                    <input
-                      type="text"
-                      className="chatbot-sticky-textarea"
-                      style={{ minHeight: "38px", padding: "6px 8px" }}
+                    <textarea
+                      ref={textareaRef}
+                      rows={1}
+                      className="chatbot-sticky-textarea team-composer-textarea"
                       placeholder={
                         chatMode === "team"
-                          ? `Message teammates in ${currentTeam.name} (e.g. Rahul, finish the API in 2 days)...`
+                          ? `Message teammates in ${currentTeam.name} (tasks & meetings can be exported to Jira)...`
                           : teamTempDocs.length > 0
-                          ? `Ask Team AI Assistant about "${teamTempDocs[0].name}" or ${currentTeam.project_name}...`
+                          ? `Ask Team AI about "${teamTempDocs[0].name}" or ${currentTeam.project_name}...`
                           : `Ask Team AI Assistant about ${currentTeam.project_name}...`
                       }
                       value={inputMessage}
                       onChange={(e) => setInputMessage(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          submitChatMessage();
+                        }
+                      }}
                       disabled={sendingChat}
                     />
                     <div className="glowing-input-toolbar">
                       <div className="toolbar-left-group">
+                        <div className="segmented segmented-compact" role="radiogroup" aria-label="Chat Mode">
+                          <button
+                            type="button"
+                            className={`segmented-btn ${chatMode === "ai" ? "active" : ""}`}
+                            onClick={() => setChatMode("ai")}
+                            title="Ask the Team AI Assistant questions about documents and project scope"
+                          >
+                            <Bot size={13} />
+                            <span>Ask AI</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`segmented-btn ${chatMode === "team" ? "active" : ""}`}
+                            onClick={() => setChatMode("team")}
+                            title="Send a message to team members. Tasks & meetings can be exported to Jira."
+                          >
+                            <Users size={13} />
+                            <span>Message team</span>
+                          </button>
+                        </div>
+
                         <button
                           type="button"
                           className="chatbot-attach-btn"
@@ -931,20 +1177,27 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
                           disabled={uploadingTeamDoc || sendingChat}
                           title="Upload document to ingest temporarily for this team workspace"
                         >
-                          {uploadingTeamDoc ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
+                          {uploadingTeamDoc ? (
+                            <Loader2 size={16} className="spin-animate" />
+                          ) : (
+                            <Paperclip size={16} />
+                          )}
                         </button>
-                        <div className="mic-status-pill">
-                          <Sparkles size={11} style={{ color: "var(--accent)" }} />
-                          <span>{chatMode === "team" ? "Team Channel" : "Team RAG"}</span>
-                        </div>
+
+                        <span className="composer-mode-caption">
+                          {chatMode === "team"
+                            ? "Visible to teammates · Jira AI active"
+                            : "Grounded Team RAG"}
+                        </span>
                       </div>
+
                       <button
                         type="submit"
                         className="round-send-btn"
                         disabled={sendingChat || !inputMessage.trim()}
-                        title="Send message"
+                        title="Send message (Enter)"
                       >
-                        {sendingChat ? <Loader2 size={16} className="animate-spin" /> : <Send size={15} />}
+                        {sendingChat ? <Loader2 size={16} className="spin-animate" /> : <Send size={15} />}
                       </button>
                     </div>
                   </div>
@@ -953,10 +1206,21 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
             </div>
           </main>
         ) : (
-          <div className="team-workspace-card card empty-state">
+          <div className="team-workspace-card card-glass empty-state">
             <Users size={36} />
-            <h3>Select a Team</h3>
-            <p>Choose an active team from the list on the left or create a new team.</p>
+            <strong>{teams.length === 0 ? "No Teams Yet" : "Select a Team"}</strong>
+            <p>
+              {teams.length === 0
+                ? "Create your first project team to collaborate with teammates and query scoped documents."
+                : "Choose an active team from the sidebar or build a new team."}
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary btn-pill"
+              onClick={() => setShowCreateModal(true)}
+            >
+              <Plus size={15} /> Build New Team
+            </button>
           </div>
         )}
       </div>
@@ -964,18 +1228,23 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
       {/* JIRA SETTINGS MODAL */}
       {showJiraModal && currentTeam && (
         <div className="modal-overlay" onClick={() => setShowJiraModal(false)}>
-          <div className="modal-content animated-scale-up jira-settings-modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-content animated-scale-up jira-settings-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
             <header className="modal-header">
-              <div className="glow-icon">
-                <Tag size={22} />
+              <div className="modal-icon">
+                <Tag size={20} />
               </div>
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <h3>Jira Integration Settings</h3>
-                <p>Connect team workspace <strong>{currentTeam.name}</strong> to Jira Cloud</p>
+                <p>
+                  Connect team workspace <strong>{currentTeam.name}</strong> to Jira Cloud
+                </p>
               </div>
               <button
                 type="button"
-                className="close-btn"
+                className="btn-icon"
                 style={{ marginLeft: "auto" }}
                 onClick={() => setShowJiraModal(false)}
                 title="Close"
@@ -984,41 +1253,45 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
               </button>
             </header>
 
-            <div className="modal-body jira-modal-body">
-              {/* Status Box */}
-              <div className="jira-status-card">
-                <div className="jira-status-row">
-                  <span className="jira-status-label">Status:</span>
-                  {jiraStatus?.configured ? (
-                    <span className="jira-status-pill connected">
-                      <Check size={12} /> Connected to Jira Cloud
+            <form onSubmit={handleSaveJiraSettings}>
+              <div className="modal-body">
+                <div className="jira-status-card">
+                  <div className="jira-status-row">
+                    <span className="jira-status-label">Status</span>
+                    {jiraStatus?.configured ? (
+                      <span className="jira-status-pill connected">
+                        <Check size={12} /> Connected to Jira Cloud
+                      </span>
+                    ) : (
+                      <span className="jira-status-pill disconnected">
+                        <AlertCircle size={12} /> Jira Credentials Missing
+                      </span>
+                    )}
+                  </div>
+                  <div className="jira-status-row">
+                    <span className="jira-status-label">Base URL</span>
+                    <span className="jira-status-value">
+                      {jiraStatus?.base_url || "Not configured in backend"}
                     </span>
-                  ) : (
-                    <span className="jira-status-pill disconnected">
-                      <AlertCircle size={12} /> Jira Credentials Missing
+                  </div>
+                  <div className="jira-status-row">
+                    <span className="jira-status-label">Default Project</span>
+                    <span className="jira-status-value">
+                      {jiraStatus?.default_project_key || "None"}
                     </span>
-                  )}
+                  </div>
                 </div>
-                <div className="jira-status-row">
-                  <span className="jira-status-label">Base URL:</span>
-                  <span className="jira-status-value">{jiraStatus?.base_url || "Not configured in backend"}</span>
-                </div>
-                <div className="jira-status-row">
-                  <span className="jira-status-label">Default Project:</span>
-                  <span className="jira-status-value">{jiraStatus?.default_project_key || "None"}</span>
-                </div>
-              </div>
 
-              <div className="jira-notice-box">
-                Messages sent in <strong>"Message team"</strong> mode are analyzed by AI to automatically suggest actionable tasks, deadlines, and meetings for Jira.
-              </div>
+                <div className="jira-notice-box">
+                  Messages sent in <strong>Message team</strong> mode are analyzed automatically to
+                  suggest actionable tasks, deadlines, and meetings for Jira.
+                </div>
 
-              {/* Project Key Form */}
-              <form onSubmit={handleSaveJiraSettings} className="jira-settings-form">
-                <div className="form-group">
+                <div className="form-field">
                   <label>Team Jira Project Key</label>
                   <input
                     type="text"
+                    className="input-field"
                     placeholder={jiraStatus?.default_project_key || "e.g. KAN"}
                     value={jiraProjectKeyInput}
                     onChange={(e) => setJiraProjectKeyInput(e.target.value.toUpperCase())}
@@ -1030,24 +1303,24 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
                       : "Only team leads or enterprise admins can change the project key."}
                   </span>
                 </div>
+              </div>
 
-                <div className="modal-actions">
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    onClick={() => setShowJiraModal(false)}
-                    disabled={savingJiraSettings}
-                  >
-                    Close
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowJiraModal(false)}
+                  disabled={savingJiraSettings}
+                >
+                  Close
+                </button>
+                {isLeadOrAdmin && (
+                  <button type="submit" className="btn btn-primary" disabled={savingJiraSettings}>
+                    {savingJiraSettings ? "Saving..." : "Save Settings"}
                   </button>
-                  {isLeadOrAdmin && (
-                    <button type="submit" className="btn-primary" disabled={savingJiraSettings}>
-                      {savingJiraSettings ? "Saving..." : "Save Settings"}
-                    </button>
-                  )}
-                </div>
-              </form>
-            </div>
+                )}
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1057,16 +1330,16 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
         <div className="modal-overlay" onClick={() => setShowCreateModal(false)}>
           <div className="modal-content animated-scale-up" onClick={(e) => e.stopPropagation()}>
             <header className="modal-header">
-              <div className="glow-icon">
-                <FolderKanban size={22} />
+              <div className="modal-icon">
+                <FolderKanban size={20} />
               </div>
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <h3>Build New Project Team</h3>
                 <p>Create a dedicated enterprise workspace and shared project chatbot</p>
               </div>
               <button
                 type="button"
-                className="close-btn"
+                className="btn-icon"
                 style={{ marginLeft: "auto" }}
                 onClick={() => setShowCreateModal(false)}
                 title="Close"
@@ -1074,42 +1347,52 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
                 <X size={18} />
               </button>
             </header>
-            <form onSubmit={handleCreateTeam} className="modal-body">
-              <div className="form-group">
-                <label>Team Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Cybersecurity Audit Team"
-                  value={teamName}
-                  onChange={(e) => setTeamName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label>Project Name / Scope</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Project Sentinel AI"
-                  value={projectName}
-                  onChange={(e) => setProjectName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label>Description (Optional)</label>
-                <textarea
-                  placeholder="Describe team objectives and project context..."
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={3}
-                />
+            <form onSubmit={handleCreateTeam}>
+              <div className="modal-body">
+                <div className="form-field">
+                  <label>Team Name</label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="e.g. Cybersecurity Audit Team"
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Project Name / Scope</label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="e.g. Project Sentinel AI"
+                    value={projectName}
+                    onChange={(e) => setProjectName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-field">
+                  <label>Description (Optional)</label>
+                  <textarea
+                    className="input-field"
+                    placeholder="Describe team objectives and project context..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={3}
+                  />
+                </div>
               </div>
 
               <div className="modal-actions">
-                <button type="button" className="btn-outline" onClick={() => setShowCreateModal(false)} disabled={creating}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowCreateModal(false)}
+                  disabled={creating}
+                >
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary" disabled={creating}>
+                <button type="submit" className="btn btn-primary" disabled={creating}>
                   {creating ? "Creating Team..." : "Create Team"}
                 </button>
               </div>
@@ -1121,18 +1404,23 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
       {/* ADD MEMBER MODAL */}
       {showAddMemberModal && currentTeam && (
         <div className="modal-overlay" onClick={() => setShowAddMemberModal(false)}>
-          <div className="modal-content add-member-modal animated-scale-up" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="modal-content add-member-modal animated-scale-up"
+            onClick={(e) => e.stopPropagation()}
+          >
             <header className="modal-header">
-              <div className="glow-icon">
-                <UserPlus size={22} />
+              <div className="modal-icon">
+                <UserPlus size={20} />
               </div>
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <h3>Add Member to {currentTeam.name}</h3>
-                <p>Assign colleague to Project: <strong>{currentTeam.project_name}</strong></p>
+                <p>
+                  Assign colleague to Project: <strong>{currentTeam.project_name}</strong>
+                </p>
               </div>
               <button
                 type="button"
-                className="close-btn"
+                className="btn-icon"
                 style={{ marginLeft: "auto" }}
                 onClick={() => setShowAddMemberModal(false)}
                 title="Close"
@@ -1141,196 +1429,205 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
               </button>
             </header>
 
-            <form onSubmit={handleAddMember} className="team-member-modal-body">
-              {/* Hierarchy Policy Banner */}
-              {(() => {
-                const myRank = currentUser?.rank_level ?? 5;
-                const isSysAdmin = currentUser?.email === "system@gmailexample.com" || (currentUser?.role === "admin" && myRank === 0);
-                return (
-                  <div className={`hierarchy-info-banner ${isSysAdmin ? "sysadmin-banner" : ""}`}>
-                    <div className="hierarchy-banner-icon">
-                      {isSysAdmin ? <Crown size={16} /> : <ShieldCheck size={16} />}
-                    </div>
-                    <div className="hierarchy-banner-text">
-                      {isSysAdmin ? (
-                        <span>
-                          <strong>System Admin Access:</strong> You can assign colleagues across any enterprise rank level.
-                        </span>
-                      ) : (
-                        <span>
-                          <strong>Hierarchy RBAC Active:</strong> As <strong>Rank {myRank}</strong> ({currentUser?.role_key || currentUser?.role || "Staff"}), you can only assign colleagues ranked strictly below your level (<strong>Ranks {myRank + 1} to 5</strong>).
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Search Colleagues */}
-              {(() => {
-                const myRank = currentUser?.rank_level ?? 5;
-                const isSysAdmin = currentUser?.email === "system@gmailexample.com" || (currentUser?.role === "admin" && myRank === 0);
-
-                const eligibleColleagues = allUsers
-                  .filter((u) => !currentTeam.members.some((m) => String(m.user_id) === String(u.id)))
-                  .filter((u) => String(u.id) !== String(currentUser?.id))
-                  .filter((u) => {
-                    if (isSysAdmin) return true;
-                    if (currentUser?.tenant_id && u.tenant_id && String(currentUser.tenant_id) !== String(u.tenant_id)) {
-                      return false;
-                    }
-                    return (u.rank_level ?? 5) > myRank;
-                  });
-
-                const searchedCandidates = eligibleColleagues.filter((u) => {
-                  if (!userSearchTerm.trim()) return true;
-                  const q = userSearchTerm.toLowerCase();
+            <form onSubmit={handleAddMember}>
+              <div className="modal-body team-member-modal-body">
+                {(() => {
+                  const myRank = currentUser?.rank_level ?? 5;
+                  const isSysAdmin =
+                    currentUser?.email === "system@gmailexample.com" ||
+                    (currentUser?.role === "admin" && myRank === 0);
                   return (
-                    u.email.toLowerCase().includes(q) ||
-                    (u.role_key && u.role_key.toLowerCase().includes(q)) ||
-                    (u.role && u.role.toLowerCase().includes(q)) ||
-                    (u.display_name && u.display_name.toLowerCase().includes(q))
-                  );
-                });
-
-                return (
-                  <>
-                    <div className="form-group">
-                      <div className="label-with-badge">
-                        <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-muted)" }}>
-                          Select Colleague
-                        </label>
-                        <span className="candidate-count-tag">
-                          {searchedCandidates.length} eligible
-                        </span>
+                    <div className={`hierarchy-info-banner ${isSysAdmin ? "sysadmin-banner" : ""}`}>
+                      <div className="hierarchy-banner-icon">
+                        {isSysAdmin ? <Crown size={16} /> : <ShieldCheck size={16} />}
                       </div>
-                      <div className="team-search-box">
-                        <Search size={15} className="search-icon" />
-                        <input
-                          type="text"
-                          placeholder="Search by email, name, or role..."
-                          value={userSearchTerm}
-                          onChange={(e) => setUserSearchTerm(e.target.value)}
-                        />
-                        {userSearchTerm && (
-                          <button
-                            type="button"
-                            className="clear-search-btn"
-                            onClick={() => setUserSearchTerm("")}
-                            title="Clear search"
-                          >
-                            <X size={13} />
-                          </button>
+                      <div className="hierarchy-banner-text">
+                        {isSysAdmin ? (
+                          <span>
+                            <strong>System Admin Access:</strong> You can assign colleagues across any
+                            enterprise rank level.
+                          </span>
+                        ) : (
+                          <span>
+                            <strong>Hierarchy RBAC Active:</strong> As <strong>Rank {myRank}</strong> (
+                            {currentUser?.role_key || currentUser?.role || "Staff"}), you can only assign
+                            colleagues ranked strictly below your level (
+                            <strong>Ranks {myRank + 1} to 5</strong>).
+                          </span>
                         )}
                       </div>
                     </div>
+                  );
+                })()}
 
-                    {/* Scrollable Candidate Cards */}
-                    <div className="candidate-users-list">
-                      {searchedCandidates.map((u) => {
-                        const isSelected = selectedUserId === String(u.id);
-                        const initial = (u.display_name || u.email || "U").charAt(0).toUpperCase();
-                        const rankVal = u.rank_level ?? 5;
-                        return (
-                          <div
-                            key={String(u.id)}
-                            className={`candidate-user-card ${isSelected ? "selected" : ""}`}
-                            onClick={() => setSelectedUserId(String(u.id))}
-                          >
-                            <div className="user-card-left">
-                              <div className={`user-avatar-circle rank-avatar-${rankVal}`}>
-                                {initial}
+                {(() => {
+                  const myRank = currentUser?.rank_level ?? 5;
+                  const isSysAdmin =
+                    currentUser?.email === "system@gmailexample.com" ||
+                    (currentUser?.role === "admin" && myRank === 0);
+
+                  const eligibleColleagues = allUsers
+                    .filter((u) => !currentTeam.members.some((m) => String(m.user_id) === String(u.id)))
+                    .filter((u) => String(u.id) !== String(currentUser?.id))
+                    .filter((u) => {
+                      if (isSysAdmin) return true;
+                      if (
+                        currentUser?.tenant_id &&
+                        u.tenant_id &&
+                        String(currentUser.tenant_id) !== String(u.tenant_id)
+                      ) {
+                        return false;
+                      }
+                      return (u.rank_level ?? 5) > myRank;
+                    });
+
+                  const searchedCandidates = eligibleColleagues.filter((u) => {
+                    if (!userSearchTerm.trim()) return true;
+                    const q = userSearchTerm.toLowerCase();
+                    return (
+                      u.email.toLowerCase().includes(q) ||
+                      (u.role_key && u.role_key.toLowerCase().includes(q)) ||
+                      (u.role && u.role.toLowerCase().includes(q)) ||
+                      (u.display_name && u.display_name.toLowerCase().includes(q))
+                    );
+                  });
+
+                  return (
+                    <>
+                      <div className="form-field">
+                        <div className="label-with-badge">
+                          <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-muted)" }}>
+                            Select Colleague
+                          </label>
+                          <span className="candidate-count-tag">{searchedCandidates.length} eligible</span>
+                        </div>
+                        <div className="team-search-box">
+                          <Search size={15} className="search-icon" />
+                          <input
+                            type="text"
+                            placeholder="Search by email, name, or role..."
+                            value={userSearchTerm}
+                            onChange={(e) => setUserSearchTerm(e.target.value)}
+                          />
+                          {userSearchTerm && (
+                            <button
+                              type="button"
+                              className="clear-search-btn"
+                              onClick={() => setUserSearchTerm("")}
+                              title="Clear search"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="candidate-users-list">
+                        {searchedCandidates.map((u) => {
+                          const isSelected = selectedUserId === String(u.id);
+                          const initial = (u.display_name || u.email || "U").charAt(0).toUpperCase();
+                          const rankVal = u.rank_level ?? 5;
+                          return (
+                            <div
+                              key={String(u.id)}
+                              className={`candidate-user-card ${isSelected ? "selected" : ""}`}
+                              onClick={() => setSelectedUserId(String(u.id))}
+                            >
+                              <div className="user-card-left">
+                                <div className={`user-avatar-circle rank-avatar-${rankVal}`}>{initial}</div>
+                                <div className="user-card-info">
+                                  <div className="user-card-top-row">
+                                    <span className="user-card-name">
+                                      {u.display_name || u.email.split("@")[0]}
+                                    </span>
+                                    <span className={`rank-badge-pill rank-${rankVal}`}>Rank {rankVal}</span>
+                                  </div>
+                                  <span className="user-card-email">{u.email}</span>
+                                  <div className="user-card-sub">
+                                    <span className="role-key-pill">{u.role_key || u.role}</span>
+                                    {u.enterprise_name && (
+                                      <span className="tenant-pill">{u.enterprise_name}</span>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="user-card-info">
-                                <div className="user-card-top-row">
-                                  <span className="user-card-name">
-                                    {u.display_name || u.email.split("@")[0]}
-                                  </span>
-                                  <span className={`rank-badge-pill rank-${rankVal}`}>
-                                    Rank {rankVal}
-                                  </span>
-                                </div>
-                                <span className="user-card-email">{u.email}</span>
-                                <div className="user-card-sub">
-                                  <span className="role-key-pill">{u.role_key || u.role}</span>
-                                  {u.enterprise_name && <span className="tenant-pill">{u.enterprise_name}</span>}
-                                </div>
+                              <div className="user-card-right">
+                                {isSelected ? (
+                                  <CheckCircle2 size={18} className="check-icon-active" />
+                                ) : (
+                                  <div className="select-radio-circle" />
+                                )}
                               </div>
                             </div>
-                            <div className="user-card-right">
-                              {isSelected ? (
-                                <CheckCircle2 size={18} className="check-icon-active" />
-                              ) : (
-                                <div className="select-radio-circle" />
-                              )}
+                          );
+                        })}
+
+                        {eligibleColleagues.length === 0 && (
+                          <div className="candidate-empty-state">
+                            <AlertCircle size={28} className="empty-icon" />
+                            <div className="empty-title">
+                              {myRank >= 5
+                                ? "No Subordinate Colleagues Below Your Rank"
+                                : "No Available Colleagues"}
                             </div>
+                            <p className="empty-desc">
+                              {myRank >= 5
+                                ? `You are at Rank ${myRank} (baseline employee rank). Company RBAC policy requires Rank 4 or higher to add subordinate team members.`
+                                : `All colleagues below your rank (Rank ${myRank}) are already in this team, or no other colleagues exist.`}
+                            </p>
                           </div>
-                        );
-                      })}
+                        )}
 
-                      {eligibleColleagues.length === 0 && (
-                        <div className="candidate-empty-state">
-                          <AlertCircle size={28} className="empty-icon" />
-                          <div className="empty-title">
-                            {myRank >= 5
-                              ? "No Subordinate Colleagues Below Your Rank"
-                              : "No Available Colleagues"}
+                        {eligibleColleagues.length > 0 && searchedCandidates.length === 0 && (
+                          <div className="candidate-empty-state">
+                            <Search size={24} className="empty-icon" />
+                            <div className="empty-title">No Matching Colleagues</div>
+                            <p className="empty-desc">
+                              No eligible colleague found matching "{userSearchTerm}".
+                            </p>
                           </div>
-                          <p className="empty-desc">
-                            {myRank >= 5
-                              ? `You are at Rank ${myRank} (baseline employee rank). Company RBAC policy requires Rank 4 or higher to add subordinate team members.`
-                              : `All colleagues below your rank (Rank ${myRank}) are already in this team, or no other colleagues exist.`}
-                          </p>
-                        </div>
-                      )}
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
 
-                      {eligibleColleagues.length > 0 && searchedCandidates.length === 0 && (
-                        <div className="candidate-empty-state">
-                          <Search size={24} className="empty-icon" />
-                          <div className="empty-title">No Matching Colleagues</div>
-                          <p className="empty-desc">
-                            No eligible colleague found matching "{userSearchTerm}".
-                          </p>
-                        </div>
-                      )}
+                <div className="form-field">
+                  <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-muted)" }}>
+                    Assign Role in Team
+                  </label>
+                  <div className="role-selection-grid">
+                    <div
+                      className={`role-option-card ${teamRole === "member" ? "active" : ""}`}
+                      onClick={() => setTeamRole("member")}
+                    >
+                      <div className="role-option-title">
+                        <Users size={15} /> <span>Team Member</span>
+                      </div>
+                      <div className="role-option-desc">
+                        Collaborator with team workspace RAG search & chat access
+                      </div>
                     </div>
-                  </>
-                );
-              })()}
 
-              {/* Team Role Cards */}
-              <div className="form-group">
-                <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-muted)" }}>
-                  Assign Role in Team
-                </label>
-                <div className="role-selection-grid">
-                  <div
-                    className={`role-option-card ${teamRole === "member" ? "active" : ""}`}
-                    onClick={() => setTeamRole("member")}
-                  >
-                    <div className="role-option-title">
-                      <Users size={15} /> <span>Team Member</span>
+                    <div
+                      className={`role-option-card ${teamRole === "lead" ? "active" : ""}`}
+                      onClick={() => setTeamRole("lead")}
+                    >
+                      <div className="role-option-title">
+                        <Crown size={15} /> <span>Team Lead</span>
+                      </div>
+                      <div className="role-option-desc">
+                        Project lead with membership & Jira settings permissions
+                      </div>
                     </div>
-                    <div className="role-option-desc">Collaborator with team workspace RAG search & chat access</div>
-                  </div>
-
-                  <div
-                    className={`role-option-card ${teamRole === "lead" ? "active" : ""}`}
-                    onClick={() => setTeamRole("lead")}
-                  >
-                    <div className="role-option-title">
-                      <Crown size={15} /> <span>Team Lead</span>
-                    </div>
-                    <div className="role-option-desc">Project lead with membership management permissions</div>
                   </div>
                 </div>
               </div>
 
-              {/* Modal Actions */}
               <div className="modal-actions">
                 <button
                   type="button"
-                  className="btn-outline"
+                  className="btn btn-secondary"
                   onClick={() => setShowAddMemberModal(false)}
                   disabled={addingMember}
                 >
@@ -1338,7 +1635,7 @@ export default function TeamsPage({ currentUser }: TeamsPageProps) {
                 </button>
                 <button
                   type="submit"
-                  className="btn-primary"
+                  className="btn btn-primary"
                   disabled={!selectedUserId || addingMember}
                 >
                   {addingMember ? (

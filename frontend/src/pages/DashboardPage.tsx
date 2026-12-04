@@ -32,11 +32,18 @@ interface DashboardPageProps {
   onNavigate: (path: string) => void;
 }
 
+interface AccessibleDocSummary {
+  id: string;
+  name: string;
+  status: string;
+}
+
 interface AnalyticsOverview {
   document_count: number;
   ready_documents: number;
   query_count: number;
   popular_queries: { query: string; count: number }[];
+  accessible_documents?: AccessibleDocSummary[];
 }
 
 export default function DashboardPage({ user, onNavigate }: DashboardPageProps) {
@@ -47,21 +54,80 @@ export default function DashboardPage({ user, onNavigate }: DashboardPageProps) 
   const userRank = user?.rank_level ?? 5;
   const userRole = user?.role_key || user?.role || "employee";
   const isAdmin = user?.role === "admin" || userRank === 1;
+  const isSuperAdmin =
+    user?.email === "system@gmailexample.com" ||
+    userRank === 0 ||
+    user?.role_key === "system_admin";
+  const isAdminOrSuperAdmin = isAdmin || isSuperAdmin;
   const username = user?.email?.split("@")[0] || "Team Member";
 
   useEffect(() => {
-    // Attempt to load analytics overview for stats (admin/managers or general)
-    request<AnalyticsOverview>("/api/analytics/overview")
-      .then((data) => {
-        setAnalyticsData(data);
-      })
-      .catch(() => {
-        setAnalyticsData(null);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, []);
+    if (!user) return;
+    let cancelled = false;
+    setLoading(true);
+
+    if (isAdminOrSuperAdmin) {
+      // Admin & Super Admin flow: keep unchanged
+      request<AnalyticsOverview>("/api/analytics/overview")
+        .then((data) => {
+          if (!cancelled) setAnalyticsData(data);
+        })
+        .catch(() => {
+          if (!cancelled) setAnalyticsData(null);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    } else {
+      // Employee flow: fetch real ACL-scoped documents & question metrics
+      request<AnalyticsOverview>("/api/analytics/employee-overview")
+        .then((data) => {
+          if (!cancelled) setAnalyticsData(data);
+        })
+        .catch(async () => {
+          // Fallback to real employee-accessible endpoints if employee-overview is unavailable
+          try {
+            const [docs, history] = await Promise.all([
+              request<AccessibleDocSummary[]>("/api/documents").catch(() => []),
+              request<Array<{ sender: string; text: string }>>("/api/chat/history").catch(() => []),
+            ]);
+            const userQuestions = (history || []).filter((m) => m.sender === "user" && m.text?.trim());
+            const freqMap = new Map<string, { query: string; count: number }>();
+            for (const q of userQuestions) {
+              const key = q.text.trim().toLowerCase();
+              const existing = freqMap.get(key);
+              if (existing) {
+                existing.count += 1;
+              } else {
+                freqMap.set(key, { query: q.text.trim(), count: 1 });
+              }
+            }
+            const popularQueries = Array.from(freqMap.values())
+              .sort((a, b) => b.count - a.count)
+              .slice(0, 10);
+
+            if (!cancelled) {
+              setAnalyticsData({
+                document_count: docs.length,
+                ready_documents: docs.filter((d) => d.status === "ready").length,
+                query_count: userQuestions.length,
+                popular_queries: popularQueries,
+                accessible_documents: docs.slice(0, 6),
+              });
+            }
+          } catch {
+            if (!cancelled) setAnalyticsData(null);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.role, user?.role_key, user?.rank_level, isAdminOrSuperAdmin]);
 
   const handleQuickAsk = (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,9 +145,15 @@ export default function DashboardPage({ user, onNavigate }: DashboardPageProps) 
     onNavigate("/chat");
   };
 
-  const readinessPercent = analyticsData?.document_count
-    ? Math.round((analyticsData.ready_documents / analyticsData.document_count) * 100)
-    : 100;
+  const readinessPercent = analyticsData
+    ? analyticsData.document_count > 0
+      ? Math.round((analyticsData.ready_documents / analyticsData.document_count) * 100)
+      : isAdminOrSuperAdmin
+      ? 100
+      : 0
+    : isAdminOrSuperAdmin
+    ? 100
+    : 0;
 
   const maxQueryCount = analyticsData?.popular_queries?.length
     ? Math.max(...analyticsData.popular_queries.map((q) => q.count), 1)
@@ -162,7 +234,7 @@ export default function DashboardPage({ user, onNavigate }: DashboardPageProps) 
                 <TrendingUp size={22} />
               </div>
               <div className="stat-card-info">
-                <span className="stat-card-val">{analyticsData ? `${readinessPercent}%` : "100%"}</span>
+                <span className="stat-card-val">{`${readinessPercent}%`}</span>
                 <span className="stat-card-label">Knowledge Readiness</span>
               </div>
             </div>
@@ -311,7 +383,7 @@ export default function DashboardPage({ user, onNavigate }: DashboardPageProps) 
                   </span>
                 </div>
               ))
-            ) : (
+            ) : isAdminOrSuperAdmin ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 {[
                   "What is our annual paid leave policy?",
@@ -337,6 +409,50 @@ export default function DashboardPage({ user, onNavigate }: DashboardPageProps) 
                     <ArrowRight size={14} style={{ color: "var(--accent)" }} />
                   </div>
                 ))}
+              </div>
+            ) : analyticsData?.accessible_documents && analyticsData.accessible_documents.length > 0 ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {analyticsData.accessible_documents.slice(0, 4).map((doc) => {
+                  const docQuery = `Summarize key information from ${doc.name}`;
+                  return (
+                    <div
+                      key={doc.id}
+                      onClick={() => handleSelectQuery(docQuery)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "10px 14px",
+                        borderRadius: "var(--radius-md)",
+                        background: "var(--surface-2)",
+                        border: "1px solid var(--border)",
+                        cursor: "pointer",
+                      }}
+                      className="card-interactive"
+                    >
+                      <span
+                        style={{
+                          fontSize: "13px",
+                          color: "var(--text)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {docQuery}
+                      </span>
+                      <ArrowRight size={14} style={{ color: "var(--accent)", flexShrink: 0 }} />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="empty-state" style={{ padding: "24px 16px" }}>
+                <MessageSquare size={28} />
+                <strong>No Questions Recorded Yet</strong>
+                <p style={{ margin: 0 }}>
+                  Ask Atlas AI above or in Team Workspaces to see your top questions here.
+                </p>
               </div>
             )}
           </div>

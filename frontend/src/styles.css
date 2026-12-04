@@ -2874,11 +2874,22 @@ code, pre {
 .channel-badge.web { background: var(--surface-2); color: var(--text-muted); }
 
 /* ===================================================================
-   8. TEAMS WORKSPACES (Hero Screen with Overlapping Avatars, Jira Card, Glowing Input)
+   8. TEAMS WORKSPACES (Spacious Split Layout, Unified Header, Pinned Composer)
    ========================================================================== */
 
+@keyframes atlas-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin-animate,
+.animate-spin {
+  animation: atlas-spin 0.9s linear infinite;
+}
+
 .app-content.teams-mode {
-  padding: 12px 20px 14px;
+  padding: 16px 24px 18px;
+  height: calc(100vh - 64px);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -2886,115 +2897,223 @@ code, pre {
 
 .teams-page {
   flex: 1;
-  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  gap: 12px;
+}
+
+.teams-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.teams-page-title-wrap {
+  min-width: 0;
+}
+
+.teams-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.teams-title-row h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: var(--text);
+}
+
+.teams-subtitle-inline {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.banner-dismiss-btn {
+  margin-left: auto;
+  color: inherit;
+  opacity: 0.75;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border-radius: var(--radius-xs);
+}
+
+.banner-dismiss-btn:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.06);
 }
 
 .teams-layout {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: 280px 1fr;
   gap: 16px;
   flex: 1;
-  height: 100%;
   min-height: 0;
-}
-
-@media (max-width: 900px) {
-  .teams-layout {
-    grid-template-columns: 1fr;
-    height: auto;
-  }
 }
 
 .teams-sidebar-card {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  min-height: 0;
   background: var(--surface-glass);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--border-glass);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   overflow: hidden;
 }
 
 .teams-sidebar-header {
-  padding: 16px 20px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .card-header-title {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
+  color: var(--text);
+}
+
+.teams-count-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.teams-sidebar-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 10px 12px 4px;
+  flex-shrink: 0;
+}
+
+.teams-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--text-subtle);
+  pointer-events: none;
+}
+
+.teams-sidebar-search input {
+  width: 100%;
+  padding: 7px 28px 7px 32px;
+  font-size: 12.5px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.teams-sidebar-search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.teams-search-clear {
+  position: absolute;
+  right: 8px;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 50%;
+}
+
+.teams-search-clear:hover {
+  background: var(--surface-hover);
   color: var(--text);
 }
 
 .team-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px;
+  padding: 8px 10px 12px;
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+
+.teams-sidebar-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 8px;
 }
 
 .team-item-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 11px;
+  padding: 11px 12px;
   border-radius: var(--radius-lg);
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
   background: var(--surface-2);
   cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
 }
 
 .team-item-card:hover {
   background: var(--surface-hover);
-  transform: translateY(-1px);
+  border-color: var(--border);
 }
 
 .team-item-card.active {
-  background: rgba(99, 102, 241, 0.08);
+  background: var(--accent-soft);
   border-color: var(--accent);
-  box-shadow: 0 4px 16px rgba(99, 102, 241, 0.12);
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.1);
 }
 
 .team-item-card.active::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
+  top: 6px;
+  bottom: 6px;
+  width: 3.5px;
   background: var(--accent);
   border-radius: 0 4px 4px 0;
 }
 
 .team-avatar {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: var(--radius-md);
   background: var(--palette-gradient);
   color: #ffffff;
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.25);
+  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.22);
 }
 
 .team-item-info {
@@ -3002,6 +3121,14 @@ code, pre {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+
+.team-item-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .team-item-title {
@@ -3013,6 +3140,17 @@ code, pre {
   text-overflow: ellipsis;
 }
 
+.team-jira-mini-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: rgba(37, 99, 235, 0.12);
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
 .team-project-tag {
   font-size: 11.5px;
   color: var(--accent);
@@ -3020,46 +3158,53 @@ code, pre {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .team-meta {
   font-size: 11px;
   color: var(--text-muted);
-  margin-top: 2px;
 }
 
 /* Right Area: Team Workspace & Shared Chatbot */
 .team-workspace-card {
   display: flex;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
+  min-width: 0;
   background: var(--surface-glass);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
-  border: 1px solid var(--border-glass);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   overflow: hidden;
   position: relative;
 }
 
 .team-workspace-header {
-  padding: 10px 20px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
-  background: rgba(255, 255, 255, 0.45);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  gap: 12px;
+  background: var(--surface);
   flex-shrink: 0;
 }
 
-.app-shell.dark-theme .team-workspace-header {
-  background: rgba(18, 18, 26, 0.5);
+.team-workspace-identity {
+  flex: 1;
+  min-width: 220px;
+}
+
+.team-workspace-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .team-workspace-header h2 {
@@ -3073,8 +3218,8 @@ code, pre {
 .project-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: var(--radius-full);
   background: var(--accent-soft);
   color: var(--accent);
@@ -3086,66 +3231,61 @@ code, pre {
   font-size: 12.5px;
   color: var(--text-muted);
   margin: 4px 0 0;
-}
-
-.avatar-stack {
-  display: flex;
-  align-items: center;
-}
-
-.avatar-stack-item {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  background: var(--palette-gradient);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--surface);
-  margin-left: -8px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
-  cursor: pointer;
-  transition: transform 0.15s ease, z-index 0.15s ease;
-  position: relative;
-}
-
-.avatar-stack-item:first-child {
-  margin-left: 0;
-}
-
-.avatar-stack-item:hover {
-  transform: translateY(-2px) scale(1.1);
-  z-index: 10;
-}
-
-.avatar-stack-more {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  background: var(--surface-2);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--surface);
-  margin-left: -8px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 560px;
 }
 
 .team-header-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.jira-header-btn {
+.workspace-pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  position: relative;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.workspace-pill-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.workspace-pill-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.workspace-add-member-btn {
+  padding: 7px 14px !important;
+  font-size: 12.5px !important;
+}
+
+.avatar-stack.compact .avatar-stack-item,
+.avatar-stack.compact .avatar-stack-more {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+  margin-left: -6px;
+  border-width: 1.5px;
+}
+
+.avatar-stack.compact .avatar-stack-item:first-child {
+  margin-left: 0;
 }
 
 .jira-status-dot {
@@ -3165,43 +3305,63 @@ code, pre {
   background: #94a3b8;
 }
 
-/* Team Members Strip */
-.members-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 20px;
+/* Collapsible Header Drawer (Members / Linked Jira Issues) */
+.workspace-drawer {
+  padding: 12px 20px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
-  font-size: 11.5px;
-  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   flex-shrink: 0;
+  max-height: 150px;
+  overflow-y: auto;
+  animation: fadeIn 0.16s ease;
 }
 
-.members-strip .strip-title {
-  font-size: 10px;
+.workspace-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.workspace-drawer-title {
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
   color: var(--text-muted);
-  white-space: nowrap;
-  letter-spacing: 0.5px;
+}
+
+.workspace-drawer-close {
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: var(--radius-xs);
+}
+
+.workspace-drawer-close:hover {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .members-pills {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .member-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
+  padding: 4px 10px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -3215,88 +3375,29 @@ code, pre {
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
 }
 
 .member-pill .remove-member-btn {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1;
+  display: grid;
+  place-items: center;
   cursor: pointer;
-  padding: 0 2px;
+  padding: 2px;
+  border-radius: 50%;
 }
 
 .member-pill .remove-member-btn:hover {
-  color: #ef4444;
-}
-
-/* Linked Jira Issues Collapsible Bar */
-.jira-linked-bar {
-  border-bottom: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  transition: all 0.2s ease;
-}
-
-.app-shell.dark-theme .jira-linked-bar {
-  background: rgba(18, 18, 26, 0.6);
-}
-
-.jira-linked-header {
-  padding: 10px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  user-select: none;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.jira-linked-header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .jira-bar-icon {
   color: #2563eb;
-}
-
-.jira-linked-header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.jira-latest-badge {
-  font-size: 11px;
-  font-weight: 700;
-  color: #2563eb;
-  background: rgba(59, 130, 246, 0.1);
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-}
-
-.jira-collapse-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-full);
-  display: grid;
-  place-items: center;
-  color: var(--text-muted);
-}
-
-.jira-linked-content {
-  padding: 8px 20px 14px;
-  border-top: 1px solid rgba(226, 232, 240, 0.6);
-}
-
-.app-shell.dark-theme .jira-linked-content {
-  border-top-color: rgba(255, 255, 255, 0.08);
 }
 
 .jira-linked-empty {
@@ -3322,12 +3423,13 @@ code, pre {
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
-  transition: all 0.2s ease;
+  transition: all 0.18s ease;
 }
 
 .jira-issue-pill:hover {
   background: rgba(59, 130, 246, 0.18);
   transform: translateY(-1px);
+  text-decoration: none;
 }
 
 .jira-pill-key {
@@ -3336,7 +3438,7 @@ code, pre {
 }
 
 .jira-pill-title {
-  max-width: 220px;
+  max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3344,62 +3446,119 @@ code, pre {
   color: var(--text);
 }
 
-/* Team Chat Messages Feed */
-.chat-section-header {
+.workspace-inline-error {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 20px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-  background: var(--surface-glass);
-  border-bottom: 1px solid var(--border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-bottom: 1px solid rgba(239, 68, 68, 0.22);
+  font-size: 12.5px;
+  font-weight: 500;
   flex-shrink: 0;
 }
 
+.workspace-inline-error button {
+  margin-left: auto;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+}
+
+/* Team Chat Feed & Pinned Composer */
 .team-chat-container {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-height: 400px;
-  height: 100%;
   overflow: hidden;
 }
 
 .team-chat-messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 16px 24px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  min-height: 320px;
+  gap: 16px;
+}
+
+.team-chat-messages::-webkit-scrollbar {
+  width: 7px;
+}
+
+.team-chat-messages::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 8px;
+}
+
+.empty-chat-state {
+  margin: auto;
+  text-align: center;
+  max-width: 440px;
+  padding: 32px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.empty-chat-state svg {
+  color: var(--accent);
+  opacity: 0.75;
+  margin-bottom: 4px;
+}
+
+.empty-chat-state p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.empty-chat-state span {
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .team-chat-thread {
   display: flex;
   flex-direction: column;
+  gap: 10px;
   width: 100%;
 }
 
+.team-chat-thread.team-mode-thread.own-thread {
+  align-items: flex-end;
+}
+
+.team-chat-thread.team-mode-thread.other-thread {
+  align-items: flex-start;
+}
+
 .chat-msg {
-  padding: 12px 18px;
+  padding: 12px 16px;
   border-radius: var(--radius-lg);
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.55;
   word-break: break-word;
 }
 
-/* Team Message: ONE clean bubble with avatar, name, time */
+.chat-msg .msg-body {
+  white-space: pre-wrap;
+}
+
 .team-member-msg {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-width: 75%;
+  max-width: 74%;
 }
 
-/* Own messages aligned right with accent tint */
 .team-member-msg.own-msg {
   align-self: flex-end;
   background: var(--accent-gradient);
@@ -3413,13 +3572,12 @@ code, pre {
 }
 
 .team-member-msg.own-msg .time {
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(255, 255, 255, 0.75);
 }
 
-/* Other members' messages aligned left */
 .team-member-msg.other-msg {
   align-self: flex-start;
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
   border-radius: 18px 18px 18px 4px;
@@ -3449,15 +3607,41 @@ code, pre {
   font-size: 11px;
 }
 
-/* Assistant Bubble (AI Mode) */
+/* AI Mode Bubbles */
+.chat-msg.user-msg {
+  align-self: flex-end;
+  background: var(--accent-gradient);
+  color: #ffffff;
+  border-radius: 18px 18px 4px 18px;
+  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.2);
+  max-width: 76%;
+}
+
+.chat-msg.user-msg .msg-header .sender {
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.chat-msg.user-msg .msg-header .time {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.chat-msg.user-msg .msg-body,
+.team-member-msg.own-msg .msg-body {
+  color: #ffffff !important;
+}
+
 .chat-msg.assistant-msg {
-  background: var(--surface-glass);
-  border: 1px solid var(--border-glass);
+  background: var(--surface);
+  border: 1px solid var(--border);
   color: var(--text);
   border-radius: 18px 18px 18px 4px;
   box-shadow: var(--shadow-xs);
   align-self: flex-start;
-  max-width: 80%;
+  max-width: 82%;
+}
+
+.chat-msg.assistant-msg .msg-header {
+  margin-bottom: 6px;
 }
 
 .chat-msg.assistant-msg .msg-header .sender {
@@ -3467,7 +3651,6 @@ code, pre {
   gap: 6px;
 }
 
-/* Citations in AI responses */
 .citations-list {
   margin-top: 10px;
   padding-top: 10px;
@@ -3478,11 +3661,17 @@ code, pre {
 }
 
 .citations-head {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.5px;
   color: var(--text-muted);
   text-transform: uppercase;
+}
+
+.citations-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .citation-chip {
@@ -3492,31 +3681,27 @@ code, pre {
   font-size: 11.5px;
   color: var(--text-muted);
   background: var(--surface-2);
-  padding: 3px 8px;
+  padding: 4px 9px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  width: fit-content;
 }
 
-/* JIRA SUGGESTION CARD (Hero Item in Teams Chat) */
+/* JIRA SUGGESTION CARD */
 .jira-suggestion-card {
-  padding: 16px 20px;
+  padding: 12px 16px;
   border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: var(--surface);
   border: 1.5px solid rgba(59, 130, 246, 0.35);
-  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.12);
-  margin-top: 10px;
+  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.1);
   width: fit-content;
-  max-width: 480px;
-  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-  animation: scaleUp 0.22s ease;
+  max-width: 460px;
+  transition: all 0.22s ease;
+  animation: scaleUp 0.2s ease;
 }
 
 .app-shell.dark-theme .jira-suggestion-card {
-  background: rgba(20, 24, 38, 0.85);
-  border-color: rgba(99, 102, 241, 0.35);
+  background: rgba(20, 24, 38, 0.9);
+  border-color: rgba(99, 102, 241, 0.38);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
@@ -3526,8 +3711,8 @@ code, pre {
 }
 
 .jira-suggestion-card.status-created {
-  border-color: rgba(16, 185, 129, 0.35);
-  background: rgba(16, 185, 129, 0.06);
+  border-color: rgba(16, 185, 129, 0.38);
+  background: rgba(16, 185, 129, 0.07);
 }
 
 .jira-card-loading {
@@ -3542,7 +3727,6 @@ code, pre {
 .jira-card-created {
   display: flex;
   align-items: center;
-  gap: 8px;
 }
 
 .jira-created-row {
@@ -3553,7 +3737,7 @@ code, pre {
 }
 
 .jira-created-label {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -3561,20 +3745,22 @@ code, pre {
 .jira-key-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: var(--radius-full);
   background: #2563eb;
   color: #ffffff;
   font-size: 12px;
   font-weight: 700;
   text-decoration: none;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
   transition: transform 0.15s ease;
 }
 
 .jira-key-badge:hover {
   transform: scale(1.03);
+  color: #ffffff;
+  text-decoration: none;
 }
 
 .jira-unassigned-note {
@@ -3595,9 +3781,8 @@ code, pre {
   align-items: center;
   gap: 6px;
   color: #2563eb;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.3px;
 }
 
 .jira-sparkle-icon {
@@ -3605,7 +3790,7 @@ code, pre {
 }
 
 .jira-suggestion-title {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text);
   line-height: 1.35;
@@ -3622,7 +3807,7 @@ code, pre {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: var(--radius-full);
   font-size: 11.5px;
   font-weight: 600;
@@ -3647,7 +3832,7 @@ code, pre {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 8px 10px;
   border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
@@ -3664,13 +3849,13 @@ code, pre {
 .btn-jira-create {
   background: #2563eb;
   color: #ffffff;
-  padding: 7px 16px;
+  padding: 6px 14px;
   border-radius: var(--radius-full);
   font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   cursor: pointer;
   border: none;
   box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
@@ -3685,7 +3870,7 @@ code, pre {
 .btn-jira-dismiss {
   background: transparent;
   color: var(--text-muted);
-  padding: 7px 14px;
+  padding: 6px 13px;
   border-radius: var(--radius-full);
   font-size: 12.5px;
   font-weight: 600;
@@ -3699,60 +3884,164 @@ code, pre {
   color: var(--text);
 }
 
-/* Chat Mode Toggle Control Bar */
-.chat-mode-control-bar {
-  padding: 10px 24px;
+/* Pinned Teams Composer */
+.team-chat-input-wrap {
+  padding: 12px 20px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.team-temp-badge-bar {
+  padding: 6px 10px;
+}
+
+.temp-docs-badge-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.temp-docs-chips-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-file-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip-chunks-count {
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+.team-composer-textarea {
+  min-height: 40px;
+  max-height: 120px;
+  padding: 4px 6px;
+}
+
+.segmented.segmented-compact {
+  padding: 3px;
+}
+
+.segmented.segmented-compact .segmented-btn {
+  padding: 5px 11px;
+  font-size: 12px;
+}
+
+.composer-mode-caption {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Jira Settings Modal & Shared Modal Helpers */
+.jira-settings-modal {
+  max-width: 500px;
+}
+
+.jira-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.jira-status-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-2);
+  gap: 12px;
+  font-size: 13px;
 }
 
-.chat-mode-hint {
-  font-size: 12px;
+.jira-status-label {
   color: var(--text-muted);
-  font-style: italic;
+  font-weight: 600;
 }
 
-/* Teams Chat Input Form Wrapper */
-.team-chat-input-wrap {
-  padding: 10px 20px 14px;
-  background: var(--surface-glass);
-  border-top: 1px solid var(--border);
-  flex-shrink: 0;
+.jira-status-value {
+  color: var(--text);
+  font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+  text-align: right;
 }
 
-/* Teams Chat User Message in AI Mode */
-.chat-msg.user-msg {
-  align-self: flex-end;
-  background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
-  color: #ffffff;
-  border-radius: 18px 18px 4px 18px;
-  box-shadow: 0 4px 14px rgba(79, 70, 229, 0.22);
-  max-width: 80%;
+.jira-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
-.chat-msg.user-msg .msg-header .sender {
-  color: rgba(255, 255, 255, 0.95);
+.jira-status-pill.connected {
+  background: var(--success-soft);
+  color: var(--success);
 }
 
-.chat-msg.user-msg .msg-header .time {
-  color: rgba(255, 255, 255, 0.75);
+.jira-status-pill.disconnected {
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 
-.chat-msg.user-msg .msg-body {
-  color: #ffffff !important;
+.jira-notice-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid rgba(79, 70, 229, 0.2);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
-.app-shell.dark-theme .chat-msg.user-msg {
-  background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
-  color: #ffffff;
+.form-help-text {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
 }
 
-.team-member-msg.own-msg .msg-body {
-  color: #ffffff !important;
+@media (max-width: 900px) {
+  .app-content.teams-mode {
+    height: auto;
+    overflow-y: auto;
+  }
+  .teams-page {
+    height: auto;
+  }
+  .teams-layout {
+    grid-template-columns: 1fr;
+  }
+  .teams-sidebar-card {
+    max-height: 260px;
+  }
+  .team-workspace-card {
+    min-height: 540px;
+    height: 70vh;
+  }
+  .composer-mode-caption {
+    display: none;
+  }
 }
 
 /* ===================================================================
@@ -3767,7 +4056,9 @@ code, pre {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 8px 0 0 0;
+  padding: 20px 24px;
+  max-height: 72vh;
+  overflow-y: auto;
 }
 
 /* Hierarchy Info Alert Banner */
